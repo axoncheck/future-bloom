@@ -1,186 +1,318 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Building2, ClipboardCheck, Truck, Users } from "lucide-react";
+import { AlertTriangle, Building2, RefreshCw } from "lucide-react";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CompanySwitcher } from "@/components/company-switcher";
+import { AlertsPanel } from "@/components/dashboard/alerts-panel";
+import { MachinesPanel } from "@/components/dashboard/machines-panel";
+import { MaintenancePanel } from "@/components/dashboard/maintenance-panel";
+import { Panel } from "@/components/dashboard/panel";
+import { RecentLogs } from "@/components/dashboard/recent-logs";
+import { StatusBand } from "@/components/dashboard/status-band";
+import { Button } from "@/components/ui/button";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { supabase } from "@/lib/supabase";
-import type { Database } from "@/integrations/supabase/types";
-
-type Company = Database["public"]["Tables"]["companies"]["Row"];
-
-type DashboardCounts = {
-  activeCompanies: number;
-  activeOperators: number;
-  activeMachines: number;
-  todayChecklists: number;
-};
-
-const initialCounts: DashboardCounts = {
-  activeCompanies: 0,
-  activeOperators: 0,
-  activeMachines: 0,
-  todayChecklists: 0,
-};
+  buildMachineLabelMap,
+  buildOperatorNameMap,
+  EMPTY_VALUE,
+  fetchDashboardData,
+  formatLongDate,
+  formatTime,
+} from "@/lib/dashboard";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
-      { title: "Dashboard — AxonCheck" },
-      { name: "description", content: "Resumo operacional do Diário de Bordo Digital." },
-      { property: "og:title", content: "Dashboard — AxonCheck" },
-      { property: "og:description", content: "Indicadores de empresas, operadores e máquinas." },
+      { title: "Painel da operação — AxonCheck" },
+      {
+        name: "description",
+        content:
+          "Resumo operacional diário: conformidade, frota, alertas, checklists, diários e ordens de serviço.",
+      },
+      { property: "og:title", content: "Painel da operação — AxonCheck" },
+      {
+        property: "og:description",
+        content: "Indicadores em tempo real da operação de máquinas e operadores.",
+      },
     ],
   }),
   component: DashboardPage,
 });
 
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" }).format(new Date(value));
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-5" aria-hidden="true">
+      <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border/60 shadow-sm lg:grid-cols-12">
+        <div className="animate-pulse bg-card p-5 sm:p-6 lg:col-span-5">
+          <div className="h-4 w-44 rounded-sm bg-muted" />
+          <div className="mt-2 h-3 w-56 rounded-sm bg-muted/70" />
+          <div className="mt-6 flex items-center gap-5">
+            <div className="size-[152px] shrink-0 rounded-full border-[10px] border-muted" />
+            <div className="flex-1 space-y-2">
+              <div className="h-4 w-32 rounded-sm bg-muted" />
+              <div className="h-3 w-full rounded-sm bg-muted/70" />
+              <div className="h-3 w-4/5 rounded-sm bg-muted/70" />
+            </div>
+          </div>
+          <div className="mt-6 grid grid-cols-4 gap-4 border-t border-border/70 pt-4">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="space-y-2">
+                <div className="h-3 w-14 rounded-sm bg-muted/70" />
+                <div className="h-5 w-8 rounded-sm bg-muted" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="animate-pulse bg-card p-5 sm:p-6 lg:col-span-7">
+          <div className="h-4 w-32 rounded-sm bg-muted" />
+          <div className="mt-4 h-3 w-full rounded-sm bg-muted" />
+          <div className="mt-5 grid grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="flex items-center justify-between gap-2">
+                <div className="h-3 w-16 rounded-sm bg-muted/70" />
+                <div className="h-5 w-6 rounded-sm bg-muted" />
+              </div>
+            ))}
+          </div>
+          <div className="mt-12 grid grid-cols-4 gap-px border-t border-border/70 pt-5">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="space-y-2">
+                <div className="h-3 w-20 rounded-sm bg-muted/70" />
+                <div className="h-7 w-10 rounded-sm bg-muted" />
+                <div className="h-3 w-24 rounded-sm bg-muted/70" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="animate-pulse rounded-lg border border-border bg-card p-5 lg:col-span-7">
+          <div className="h-4 w-36 rounded-sm bg-muted" />
+          <div className="mt-5 space-y-4">
+            {[0, 1, 2].map((item) => (
+              <div key={item} className="space-y-2 border-b border-border/60 pb-4 last:border-0">
+                <div className="h-4 w-3/4 rounded-sm bg-muted" />
+                <div className="h-3 w-1/2 rounded-sm bg-muted/70" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="animate-pulse rounded-lg border border-border bg-card p-5 lg:col-span-5">
+          <div className="h-4 w-40 rounded-sm bg-muted" />
+          <div className="mt-5 space-y-4">
+            {[0, 1].map((item) => (
+              <div key={item} className="space-y-2 border-b border-border/60 pb-4 last:border-0">
+                <div className="h-4 w-2/3 rounded-sm bg-muted" />
+                <div className="h-3 w-3/4 rounded-sm bg-muted/70" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="animate-pulse rounded-lg border border-border bg-card p-5 lg:col-span-7">
+          <div className="h-4 w-32 rounded-sm bg-muted" />
+          <div className="mt-5 space-y-4">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="flex items-center justify-between gap-4">
+                <div className="h-4 w-28 rounded-sm bg-muted/70" />
+                <div className="h-4 w-40 rounded-sm bg-muted" />
+                <div className="h-4 w-20 rounded-sm bg-muted/70" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="animate-pulse rounded-lg border border-border bg-card p-5 lg:col-span-5">
+          <div className="h-4 w-36 rounded-sm bg-muted" />
+          <div className="mt-5 space-y-4">
+            {[0, 1].map((item) => (
+              <div key={item} className="space-y-2 border-b border-border/60 pb-4 last:border-0">
+                <div className="h-4 w-2/3 rounded-sm bg-muted" />
+                <div className="h-3 w-1/2 rounded-sm bg-muted/70" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-async function getCount(
-  table: "companies" | "users" | "machines" | "checklists",
-  filter?: { column: string; value: string | boolean },
-) {
-  let query = supabase.from(table).select("id", { count: "exact", head: true });
-  if (filter) query = query.eq(filter.column, filter.value);
-  const { count, error } = await query;
-  if (error) throw error;
-  return count ?? 0;
+function ErrorPanel({
+  title,
+  message,
+  onRetry,
+}: {
+  title: string;
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <Panel className="border-destructive/25">
+      <div className="flex flex-col items-center px-6 py-10 text-center" role="alert">
+        <span className="flex size-11 items-center justify-center rounded-full border border-destructive/30 bg-destructive/10 text-destructive">
+          <AlertTriangle className="size-5" aria-hidden="true" />
+        </span>
+        <h2 className="mt-3 text-base font-semibold text-foreground">{title}</h2>
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">{message}</p>
+        <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
+          Tentar novamente
+        </Button>
+      </div>
+    </Panel>
+  );
 }
 
 function DashboardPage() {
-  const [counts, setCounts] = useState(initialCounts);
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
+    useWorkspace();
 
-  useEffect(() => {
-    let mounted = true;
+  const query = useQuery({
+    queryKey: ["dashboard", selectedCompanyId],
+    queryFn: () => fetchDashboardData(selectedCompanyId as string),
+    enabled: Boolean(selectedCompanyId),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
 
-    async function loadDashboard() {
-      setLoading(true);
-      setError("");
+  const data = query.data;
+  const companyIsInactive =
+    selectedCompany !== null &&
+    (!selectedCompany.is_active ||
+      (selectedCompany.status !== null && selectedCompany.status !== "active"));
 
-      try {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+  const waitingForWorkspace = companiesLoading && !selectedCompanyId && !companiesError;
+  const waitingForDashboard = Boolean(selectedCompanyId) && query.isLoading;
+  const isInitialLoading = waitingForWorkspace || waitingForDashboard;
 
-        const [activeCompanies, activeOperators, activeMachines, todayChecklists, latestCompanies] =
-          await Promise.all([
-            getCount("companies", { column: "is_active", value: true }),
-            getCount("users", { column: "is_active", value: true }),
-            getCount("machines", { column: "is_active", value: true }),
-            supabase
-              .from("checklists")
-              .select("id", { count: "exact", head: true })
-              .gte("created_at", today.toISOString())
-              .then(({ count, error }) => {
-                if (error) throw error;
-                return count ?? 0;
-              }),
-            supabase.from("companies").select("*").order("created_at", { ascending: false }).limit(5),
-          ]);
-
-        if (latestCompanies.error) throw latestCompanies.error;
-
-        if (mounted) {
-          setCounts({ activeCompanies, activeOperators, activeMachines, todayChecklists });
-          setCompanies(latestCompanies.data ?? []);
-        }
-      } catch {
-        if (mounted) setError("Não foi possível carregar os dados do dashboard.");
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    }
-
-    loadDashboard();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const cards = [
-    { title: "Empresas Ativas", value: counts.activeCompanies, icon: Building2 },
-    { title: "Operadores Ativos", value: counts.activeOperators, icon: Users },
-    { title: "Máquinas Ativas", value: counts.activeMachines, icon: Truck },
-    { title: "Checklists Hoje", value: counts.todayChecklists, icon: ClipboardCheck },
-  ];
+  const lastUpdated = data ? `Atualizado às ${formatTime(data.fetchedAt)}` : EMPTY_VALUE;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-normal text-foreground">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">Visão geral da operação em tempo real.</p>
-      </div>
-
-      {error && (
-        <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map((card) => (
-          <Card key={card.title} className="rounded-lg shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">{card.title}</CardTitle>
-              <card.icon className="size-5 text-primary" />
-            </CardHeader>
-            <CardContent>
-              <p className="text-3xl font-semibold text-foreground">{loading ? "—" : card.value}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <section className="space-y-3">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground">Últimas empresas cadastradas</h2>
-          <p className="text-sm text-muted-foreground">Cinco registros mais recentes.</p>
+    <div className="mx-auto w-full max-w-[1440px] space-y-5">
+      <header className="dashboard-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-display text-4xl font-semibold leading-none tracking-tight text-foreground sm:text-5xl">
+            Painel da operação
+          </h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
+            <span>{formatLongDate()}</span>
+            <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
+            <span>
+              {waitingForDashboard
+                ? "Buscando dados da operação..."
+                : data
+                  ? lastUpdated
+                  : EMPTY_VALUE}
+            </span>
+            {companyIsInactive && (
+              <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                Empresa inativa
+              </span>
+            )}
+          </p>
         </div>
-        <div className="rounded-lg border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>CNPJ</TableHead>
-                <TableHead>Plano</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Criado em</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {companies.map((company) => (
-                <TableRow key={company.id}>
-                  <TableCell className="font-medium">{company.name}</TableCell>
-                  <TableCell>{company.document ?? "—"}</TableCell>
-                  <TableCell className="capitalize">{company.plan_type}</TableCell>
-                  <TableCell>{company.is_active ? "Ativo" : "Inativo"}</TableCell>
-                  <TableCell>{formatDate(company.created_at)}</TableCell>
-                </TableRow>
-              ))}
-              {!loading && companies.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                    Nenhuma empresa cadastrada.
-                  </TableCell>
-                </TableRow>
+
+        <div className="flex w-full items-end gap-2 sm:w-auto">
+          <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void query.refetch()}
+            disabled={!selectedCompanyId || query.isFetching}
+            aria-label="Atualizar dados do painel"
+            className="h-10 w-10 shrink-0 border-border bg-card px-0 sm:w-auto sm:px-3.5"
+          >
+            <RefreshCw
+              className={cn(
+                "size-4",
+                query.isFetching && "animate-spin motion-reduce:animate-none",
               )}
-            </TableBody>
-          </Table>
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">Atualizar</span>
+          </Button>
         </div>
-      </section>
+      </header>
+
+      {companiesError ? (
+        <ErrorPanel
+          title="Não foi possível carregar as empresas"
+          message={companiesError}
+          onRetry={reloadCompanies}
+        />
+      ) : isInitialLoading ? (
+        <>
+          <span role="status" className="sr-only">
+            Carregando dados do painel...
+          </span>
+          <DashboardSkeleton />
+        </>
+      ) : !selectedCompanyId ? (
+        <Panel>
+          <div className="flex flex-col items-center px-6 py-12 text-center">
+            <span className="flex size-11 items-center justify-center rounded-full border border-border bg-background/40 text-muted-foreground">
+              <Building2 className="size-5" aria-hidden="true" />
+            </span>
+            <h2 className="mt-3 text-base font-semibold text-foreground">
+              Nenhuma empresa disponível
+            </h2>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground">
+              Seu usuário não tem acesso a uma empresa ativa. Fale com o administrador para liberar
+              o acesso.
+            </p>
+          </div>
+        </Panel>
+      ) : query.isError ? (
+        <ErrorPanel
+          title="Não foi possível carregar o painel"
+          message="Os dados desta empresa não puderam ser lidos agora. Verifique a conexão e tente novamente."
+          onRetry={() => void query.refetch()}
+        />
+      ) : data && selectedCompanyId ? (
+        <div key={selectedCompanyId} className="space-y-5">
+          <StatusBand stats={data.stats} logs={data.logs} />
+
+          <div
+            className="dashboard-reveal grid gap-5 lg:grid-cols-12"
+            style={{ animationDelay: "70ms" }}
+          >
+            <div className="lg:col-span-7">
+              <AlertsPanel
+                alerts={data.alerts}
+                totalOpen={data.stats.open_alerts}
+                machineNames={buildMachineLabelMap(data.machines)}
+              />
+            </div>
+            <div className="lg:col-span-5">
+              <MachinesPanel machines={data.machines} totalMachines={data.stats.total_machines} />
+            </div>
+          </div>
+
+          <div
+            className="dashboard-reveal grid gap-5 lg:grid-cols-12"
+            style={{ animationDelay: "130ms" }}
+          >
+            <div className="lg:col-span-7">
+              <RecentLogs
+                logs={data.logs}
+                machineNames={buildMachineLabelMap(data.machines)}
+                operatorNames={buildOperatorNameMap(data.operators)}
+              />
+            </div>
+            <div className="lg:col-span-5">
+              <MaintenancePanel
+                orders={data.orders}
+                totalOpen={data.stats.open_maintenance_orders}
+                machineNames={buildMachineLabelMap(data.machines)}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
