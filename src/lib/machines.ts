@@ -1,0 +1,595 @@
+import type { Database } from "@/integrations/supabase/types";
+import {
+  EMPTY_VALUE,
+  clampPercent,
+  formatCount,
+  formatMeasurement,
+  toFiniteNumber,
+  type DashboardAlert,
+  type DashboardOperator,
+} from "@/lib/dashboard";
+import { supabase } from "@/lib/supabase";
+
+type MachineRow = Database["public"]["Tables"]["machines"]["Row"];
+type MachineCategoryRow = Database["public"]["Tables"]["machine_categories"]["Row"];
+type DailyLogRow = Database["public"]["Tables"]["daily_logs"]["Row"];
+type FuelLogRow = Database["public"]["Tables"]["fuel_logs"]["Row"];
+type MaintenancePlanRow = Database["public"]["Tables"]["maintenance_plans"]["Row"];
+type MaintenanceOrderRow = Database["public"]["Tables"]["maintenance_orders"]["Row"];
+
+export type MachineListItem = Pick<
+  MachineRow,
+  | "id"
+  | "company_id"
+  | "category_id"
+  | "identifier"
+  | "brand"
+  | "model"
+  | "year"
+  | "color"
+  | "serial_number"
+  | "status"
+  | "is_active"
+  | "current_operator_id"
+  | "current_horimeter"
+  | "last_horimeter"
+  | "last_horimeter_at"
+  | "last_checklist_at"
+  | "last_odometer"
+  | "last_odometer_at"
+  | "requires_hour_meter"
+  | "photo_url"
+  | "notes"
+>;
+
+export type MachineCategoryItem = Pick<
+  MachineCategoryRow,
+  "id" | "company_id" | "name" | "measurement_type" | "is_active"
+>;
+
+export type MachineLog = Pick<
+  DailyLogRow,
+  | "id"
+  | "machine_id"
+  | "operator_id"
+  | "log_date"
+  | "status"
+  | "horimeter"
+  | "start_horimeter"
+  | "end_horimeter"
+  | "worked_hours"
+  | "worked_km"
+  | "summary"
+  | "observations"
+  | "started_at"
+  | "completed_at"
+  | "created_at"
+>;
+
+export type MachineFuelLog = Pick<
+  FuelLogRow,
+  | "id"
+  | "machine_id"
+  | "operator_id"
+  | "liters"
+  | "fuel_type"
+  | "hour_meter"
+  | "odometer"
+  | "cost"
+  | "log_date"
+  | "created_at"
+  | "source"
+  | "notes"
+>;
+
+export type MachineMaintenancePlan = Pick<
+  MaintenancePlanRow,
+  | "id"
+  | "machine_id"
+  | "item_name"
+  | "interval_hours"
+  | "target_hour_meter"
+  | "warning_threshold_hours"
+  | "last_service_hour_meter"
+  | "base_hour_meter"
+  | "last_notified_hour_meter"
+  | "interval_km"
+  | "target_km"
+  | "warning_threshold_km"
+  | "last_service_km"
+  | "base_km"
+  | "last_notified_km"
+  | "is_active"
+>;
+
+export type MachineOrder = Pick<
+  MaintenanceOrderRow,
+  | "id"
+  | "machine_id"
+  | "title"
+  | "description"
+  | "priority"
+  | "status"
+  | "scheduled_date"
+  | "started_at"
+  | "completed_at"
+  | "cost"
+  | "created_at"
+  | "updated_at"
+>;
+
+export type MachineAlert = DashboardAlert;
+export type MachineOperator = DashboardOperator;
+
+export type MachinesData = {
+  machines: MachineListItem[];
+  categories: MachineCategoryItem[];
+  operators: MachineOperator[];
+  logs: MachineLog[];
+  fuels: MachineFuelLog[];
+  plans: MachineMaintenancePlan[];
+  orders: MachineOrder[];
+  alerts: MachineAlert[];
+  fetchedAt: string;
+};
+
+function assertNoError(error: { message?: string } | null, context: string) {
+  if (error) {
+    throw new Error(`${context}: ${error.message ?? "erro desconhecido"}`);
+  }
+}
+
+/**
+ * Reads only. Every query goes through the publishable/anon client so RLS
+ * remains the single source of access control. No writes, no RPCs.
+ */
+export async function fetchMachinesData(companyId: string): Promise<MachinesData> {
+  const [
+    machinesResult,
+    categoriesResult,
+    operatorsResult,
+    logsResult,
+    fuelsResult,
+    plansResult,
+    ordersResult,
+    alertsResult,
+  ] = await Promise.all([
+    supabase
+      .from("machines")
+      .select(
+        "id, company_id, category_id, identifier, brand, model, year, color, serial_number, status, is_active, current_operator_id, current_horimeter, last_horimeter, last_horimeter_at, last_checklist_at, last_odometer, last_odometer_at, requires_hour_meter, photo_url, notes",
+      )
+      .eq("company_id", companyId)
+      .order("identifier", { ascending: true, nullsFirst: false })
+      .limit(200),
+    supabase
+      .from("machine_categories")
+      .select("id, company_id, name, measurement_type, is_active")
+      .order("name", { ascending: true })
+      .limit(100),
+    supabase
+      .from("operators")
+      .select("id, name, is_active")
+      .eq("company_id", companyId)
+      .order("name", { ascending: true })
+      .limit(200),
+    supabase
+      .from("daily_logs")
+      .select(
+        "id, machine_id, operator_id, log_date, status, horimeter, start_horimeter, end_horimeter, worked_hours, worked_km, summary, observations, started_at, completed_at, created_at",
+      )
+      .eq("company_id", companyId)
+      .order("log_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(300),
+    supabase
+      .from("fuel_logs")
+      .select(
+        "id, machine_id, operator_id, liters, fuel_type, hour_meter, odometer, cost, log_date, created_at, source, notes",
+      )
+      .eq("company_id", companyId)
+      .order("log_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(300),
+    supabase
+      .from("maintenance_plans")
+      .select(
+        "id, machine_id, item_name, interval_hours, target_hour_meter, warning_threshold_hours, last_service_hour_meter, base_hour_meter, last_notified_hour_meter, interval_km, target_km, warning_threshold_km, last_service_km, base_km, last_notified_km, is_active",
+      )
+      .eq("company_id", companyId)
+      .order("item_name", { ascending: true })
+      .limit(300),
+    supabase
+      .from("maintenance_orders")
+      .select(
+        "id, machine_id, title, description, priority, status, scheduled_date, started_at, completed_at, cost, created_at, updated_at",
+      )
+      .eq("company_id", companyId)
+      .order("created_at", { ascending: false })
+      .limit(300),
+    supabase
+      .from("alerts")
+      .select(
+        "id, machine_id, alert_type, severity, status, title, description, created_at, resolved_at",
+      )
+      .eq("company_id", companyId)
+      .in("status", ["open", "acknowledged"])
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ]);
+
+  assertNoError(machinesResult.error, "Falha ao carregar máquinas");
+  assertNoError(categoriesResult.error, "Falha ao carregar categorias");
+  assertNoError(operatorsResult.error, "Falha ao carregar operadores");
+  assertNoError(logsResult.error, "Falha ao carregar diários");
+  assertNoError(fuelsResult.error, "Falha ao carregar abastecimentos");
+  assertNoError(plansResult.error, "Falha ao carregar planos de manutenção");
+  assertNoError(ordersResult.error, "Falha ao carregar ordens de serviço");
+  assertNoError(alertsResult.error, "Falha ao carregar alertas");
+
+  return {
+    machines: (machinesResult.data ?? []) as unknown as MachineListItem[],
+    categories: (categoriesResult.data ?? []) as unknown as MachineCategoryItem[],
+    operators: (operatorsResult.data ?? []) as unknown as MachineOperator[],
+    logs: (logsResult.data ?? []) as unknown as MachineLog[],
+    fuels: (fuelsResult.data ?? []) as unknown as MachineFuelLog[],
+    plans: (plansResult.data ?? []) as unknown as MachineMaintenancePlan[],
+    orders: (ordersResult.data ?? []) as unknown as MachineOrder[],
+    alerts: (alertsResult.data ?? []) as unknown as MachineAlert[],
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Derived view model                                                          */
+/* -------------------------------------------------------------------------- */
+
+export type MeasurementKind = "hour" | "km";
+
+export type MachineMeasurement = {
+  kind: MeasurementKind;
+  unit: string;
+  label: string;
+  value: number | null;
+  at: string | null;
+};
+
+export type OperatorToday = {
+  name: string | null;
+  source: "checklist de hoje" | "operador atribuído" | null;
+};
+
+export type DieselSummary = {
+  totalLiters: number | null;
+  count: number;
+  last: MachineFuelLog | null;
+};
+
+export type PlanProgressStatus = "ok" | "warning" | "overdue" | "unknown";
+
+export type PlanProgress = {
+  plan: MachineMaintenancePlan;
+  status: PlanProgressStatus;
+  /** Clamped 0–100 when computable; null means "sem dado" (—), never 0% red. */
+  percent: number | null;
+  current: number | null;
+  base: number | null;
+  due: number | null;
+  interval: number | null;
+  remaining: number | null;
+  overdueBy: number | null;
+  unit: string;
+};
+
+export type HistoryKind = "checklist" | "diesel" | "os";
+
+export type MachineHistoryEntry = {
+  id: string;
+  kind: HistoryKind;
+  at: string | null;
+  title: string;
+  lines: string[];
+  status?: string | null;
+  priority?: string | null;
+};
+
+export type MachineView = {
+  machine: MachineListItem;
+  category: MachineCategoryItem | null;
+  operatorToday: OperatorToday;
+  measurement: MachineMeasurement;
+  diesel: DieselSummary;
+  plans: PlanProgress[];
+  criticalPlan: PlanProgress | null;
+  orders: MachineOrder[];
+  openOrders: number;
+  alerts: MachineAlert[];
+  logs: MachineLog[];
+  fuels: MachineFuelLog[];
+  history: MachineHistoryEntry[];
+};
+
+function parseDate(value: unknown): Date | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function localDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function isTodayLog(log: MachineLog, now: Date): boolean {
+  const today = localDateKey(now);
+  if (log.log_date === today) return true;
+  const created = parseDate(log.created_at);
+  return created !== null && localDateKey(created) === today;
+}
+
+export function machineTitle(machine: Pick<MachineListItem, "identifier">): string {
+  const identifier = machine.identifier?.trim();
+  return identifier ? `Máquina ${identifier}` : EMPTY_VALUE;
+}
+
+export function machineSubtitle(
+  machine: Pick<MachineListItem, "brand" | "model" | "year">,
+  category: MachineCategoryItem | null,
+): string {
+  const parts = [
+    machine.brand?.trim(),
+    machine.model?.trim(),
+    machine.year != null ? String(machine.year) : undefined,
+    category?.name?.trim(),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : EMPTY_VALUE;
+}
+
+function resolveMeasurement(
+  machine: MachineListItem,
+  category: MachineCategoryItem | null,
+): MachineMeasurement {
+  if (category?.measurement_type === "km") {
+    return {
+      kind: "km",
+      unit: "km",
+      label: "Odômetro",
+      value: toFiniteNumber(machine.last_odometer),
+      at: machine.last_odometer_at,
+    };
+  }
+  return {
+    kind: "hour",
+    unit: "h",
+    label: "Horímetro",
+    value: toFiniteNumber(machine.last_horimeter) ?? toFiniteNumber(machine.current_horimeter),
+    at: machine.last_horimeter_at,
+  };
+}
+
+function resolveTodayOperator(
+  machine: MachineListItem,
+  logs: MachineLog[],
+  operatorNames: Map<string, string>,
+  now: Date,
+): OperatorToday {
+  const todayLog = logs.find((log) => {
+    if (!isTodayLog(log, now)) return false;
+    if (!log.operator_id) return false;
+    return Boolean(operatorNames.get(log.operator_id));
+  });
+  if (todayLog?.operator_id) {
+    return { name: operatorNames.get(todayLog.operator_id) ?? null, source: "checklist de hoje" };
+  }
+  if (machine.current_operator_id) {
+    const assigned = operatorNames.get(machine.current_operator_id);
+    if (assigned) return { name: assigned, source: "operador atribuído" };
+  }
+  return { name: null, source: null };
+}
+
+function summarizeDiesel(fuels: MachineFuelLog[]): DieselSummary {
+  // Diesel rows are shown exactly as stored — including possible duplicates.
+  // No de-duplication: correcting entries is a manager decision, not the UI's.
+  const diesel = fuels.filter((fuel) => (fuel.fuel_type ?? "").trim().toLowerCase() === "diesel");
+  const finiteLiters = diesel
+    .map((fuel) => toFiniteNumber(fuel.liters))
+    .filter((value): value is number => value !== null);
+  return {
+    totalLiters:
+      finiteLiters.length > 0 ? finiteLiters.reduce((sum, value) => sum + value, 0) : null,
+    count: diesel.length,
+    last: diesel[0] ?? null,
+  };
+}
+
+export function computePlanProgress(
+  plan: MachineMaintenancePlan,
+  measurement: MachineMeasurement,
+): PlanProgress {
+  const isKm = measurement.kind === "km";
+  const unit = measurement.unit;
+  const current = measurement.value;
+  const interval = toFiniteNumber(isKm ? plan.interval_km : plan.interval_hours);
+  const base =
+    toFiniteNumber(isKm ? plan.last_service_km : plan.last_service_hour_meter) ??
+    toFiniteNumber(isKm ? plan.base_km : plan.base_hour_meter);
+  const target = toFiniteNumber(isKm ? plan.target_km : plan.target_hour_meter);
+  const warning = toFiniteNumber(isKm ? plan.warning_threshold_km : plan.warning_threshold_hours);
+
+  const due =
+    target ?? (base !== null && interval !== null && interval > 0 ? base + interval : null);
+  const remaining = current !== null && due !== null ? due - current : null;
+  const overdueBy = remaining !== null && remaining < 0 ? -remaining : null;
+
+  const rawPercent =
+    base !== null && interval !== null && interval > 0 && current !== null
+      ? ((current - base) / interval) * 100
+      : null;
+  const percent = clampPercent(rawPercent);
+
+  let status: PlanProgressStatus = "unknown";
+  if (overdueBy !== null && overdueBy > 0) status = "overdue";
+  else if (remaining !== null && warning !== null && remaining <= warning) status = "warning";
+  else if (remaining !== null || percent !== null) status = "ok";
+
+  return { plan, status, percent, current, base, due, interval, remaining, overdueBy, unit };
+}
+
+/** Human status for a plan, e.g. "Vencida há 1.000 h" — never just a full red bar. */
+export function formatPlanStatusText(progress: PlanProgress): string {
+  if (progress.overdueBy !== null && progress.overdueBy > 0) {
+    return `Vencida há ${formatCount(progress.overdueBy)} ${progress.unit}`;
+  }
+  if (progress.remaining !== null) {
+    if (progress.remaining === 0) return "Vence hoje";
+    if (progress.remaining > 0) return `Faltam ${formatCount(progress.remaining)} ${progress.unit}`;
+  }
+  return EMPTY_VALUE;
+}
+
+const PLAN_STATUS_RANK: Record<PlanProgressStatus, number> = {
+  overdue: 0,
+  warning: 1,
+  ok: 2,
+  unknown: 3,
+};
+
+function sortPlanProgress(a: PlanProgress, b: PlanProgress): number {
+  const rank = PLAN_STATUS_RANK[a.status] - PLAN_STATUS_RANK[b.status];
+  if (rank !== 0) return rank;
+  const byOverdue = (b.overdueBy ?? 0) - (a.overdueBy ?? 0);
+  if (byOverdue !== 0) return byOverdue;
+  return (b.percent ?? -1) - (a.percent ?? -1);
+}
+
+function horimeterRangeText(log: MachineLog): string {
+  const start = toFiniteNumber(log.start_horimeter);
+  const end = toFiniteNumber(log.end_horimeter);
+  if (start !== null && end !== null) {
+    return `${formatCount(start)} → ${formatCount(end)} h`;
+  }
+  return formatMeasurement(log.horimeter, "h");
+}
+
+function buildHistory(
+  logs: MachineLog[],
+  fuels: MachineFuelLog[],
+  orders: MachineOrder[],
+  operatorNames: Map<string, string>,
+): MachineHistoryEntry[] {
+  const entries: MachineHistoryEntry[] = [];
+
+  for (const log of logs) {
+    const firstLine = log.summary
+      ?.split("\n")
+      .map((line) => line.trim())
+      .find(Boolean);
+    entries.push({
+      id: `log-${log.id}`,
+      kind: "checklist",
+      at: log.completed_at ?? log.created_at ?? log.log_date,
+      title: firstLine || "Checklist diário",
+      lines: [
+        `Operador: ${log.operator_id ? (operatorNames.get(log.operator_id) ?? EMPTY_VALUE) : EMPTY_VALUE}`,
+        `Horímetro: ${horimeterRangeText(log)}`,
+        `Horas trabalhadas: ${formatMeasurement(log.worked_hours, "h")}`,
+      ],
+      status: log.status,
+    });
+  }
+
+  // Every fuel row is listed as stored, duplicates included.
+  for (const fuel of fuels) {
+    entries.push({
+      id: `fuel-${fuel.id}`,
+      kind: "diesel",
+      at: fuel.created_at ?? fuel.log_date,
+      title: `${formatMeasurement(fuel.liters, "L")} ${fuel.fuel_type?.trim() || "diesel"}`,
+      lines: [
+        `Operador: ${fuel.operator_id ? (operatorNames.get(fuel.operator_id) ?? EMPTY_VALUE) : EMPTY_VALUE}`,
+        `Horímetro: ${formatMeasurement(fuel.hour_meter, "h")}`,
+        `Fonte: ${fuel.source?.trim() || EMPTY_VALUE}`,
+      ],
+    });
+  }
+
+  for (const order of orders) {
+    entries.push({
+      id: `order-${order.id}`,
+      kind: "os",
+      at: order.completed_at ?? order.created_at,
+      title: order.title?.trim() || EMPTY_VALUE,
+      lines: [
+        order.description?.trim() ? order.description.trim() : `Prioridade ${EMPTY_VALUE}`,
+        order.completed_at ? "Concluída" : "Registro de OS",
+      ],
+      status: order.status,
+      priority: order.priority,
+    });
+  }
+
+  return entries.sort((a, b) => {
+    const timeA = parseDate(a.at)?.getTime() ?? Number.NEGATIVE_INFINITY;
+    const timeB = parseDate(b.at)?.getTime() ?? Number.NEGATIVE_INFINITY;
+    return timeB - timeA;
+  });
+}
+
+function groupByMachineId<T extends { machine_id: string | null }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    if (!row.machine_id) continue;
+    const list = map.get(row.machine_id) ?? [];
+    list.push(row);
+    map.set(row.machine_id, list);
+  }
+  return map;
+}
+
+export function buildMachineViews(data: MachinesData, now: Date = new Date()): MachineView[] {
+  const categoryById = new Map(data.categories.map((category) => [category.id, category]));
+  const operatorNames = new Map<string, string>();
+  for (const operator of data.operators) {
+    if (operator.name?.trim()) operatorNames.set(operator.id, operator.name.trim());
+  }
+
+  const logsByMachine = groupByMachineId(data.logs);
+  const fuelsByMachine = groupByMachineId(data.fuels);
+  const plansByMachine = groupByMachineId(data.plans);
+  const ordersByMachine = groupByMachineId(data.orders);
+  const alertsByMachine = groupByMachineId(data.alerts);
+
+  return data.machines.map((machine) => {
+    const category = machine.category_id ? (categoryById.get(machine.category_id) ?? null) : null;
+    const measurement = resolveMeasurement(machine, category);
+    const logs = logsByMachine.get(machine.id) ?? [];
+    const fuels = fuelsByMachine.get(machine.id) ?? [];
+    const orders = ordersByMachine.get(machine.id) ?? [];
+    const plans = (plansByMachine.get(machine.id) ?? [])
+      .filter((plan) => plan.is_active)
+      .map((plan) => computePlanProgress(plan, measurement))
+      .sort(sortPlanProgress);
+
+    return {
+      machine,
+      category,
+      operatorToday: resolveTodayOperator(machine, logs, operatorNames, now),
+      measurement,
+      diesel: summarizeDiesel(fuels),
+      plans,
+      criticalPlan: plans[0] ?? null,
+      orders,
+      openOrders: orders.filter(
+        (order) => order.status === "open" || order.status === "in_progress",
+      ).length,
+      alerts: alertsByMachine.get(machine.id) ?? [],
+      logs,
+      fuels,
+      history: buildHistory(logs, fuels, orders, operatorNames),
+    };
+  });
+}

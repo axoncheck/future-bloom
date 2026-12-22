@@ -1,30 +1,24 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  Activity,
-  CheckCircle2,
-  ClipboardList,
-  Power,
-  Truck,
-  XCircle,
-} from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { AlertTriangle, Building2, RefreshCw, Truck } from "lucide-react";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { supabase } from "@/lib/supabase";
+import { CompanySwitcher } from "@/components/company-switcher";
+import { Panel, PanelEmpty } from "@/components/dashboard/panel";
+import { MachineCard } from "@/components/machines/machine-card";
+import { MachinePanel } from "@/components/machines/machine-panel";
+import { Button } from "@/components/ui/button";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import {
+  EMPTY_VALUE,
+  formatCount,
+  formatLongDate,
+  formatTime,
+  machineStatusFor,
+  MACHINE_STATUS_META,
+} from "@/lib/dashboard";
+import { buildMachineViews, fetchMachinesData, type MachineView } from "@/lib/machines";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/maquinas")({
   head: () => ({
@@ -32,406 +26,269 @@ export const Route = createFileRoute("/_authenticated/maquinas")({
       { title: "Máquinas — AxonCheck" },
       {
         name: "description",
-        content: "Painel analítico do maquinário: status, checklists e desempenho.",
+        content:
+          "Máquinas, operador de hoje, horímetro, diesel, manutenção preventiva e histórico operacional.",
       },
       { property: "og:title", content: "Máquinas — AxonCheck" },
       {
         property: "og:description",
-        content: "Métricas visuais do maquinário monitorado no AxonCheck.",
+        content: "Cards clicáveis com painel completo de cada máquina do AxonCheck.",
       },
     ],
   }),
-  component: MachinesDashboardPage,
+  component: MachinesPage,
 });
 
-type MachineRow = {
-  id: string;
-  name: string;
-  identifier: string | null;
-  is_active: boolean;
-  company_id: string | null;
-  created_at: string;
-};
+function MachinesSkeleton() {
+  return (
+    <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+      {[0, 1, 2].map((item) => (
+        <div
+          key={item}
+          className="animate-pulse rounded-lg border border-border bg-card p-5 shadow-sm"
+        >
+          <div className="h-8 w-36 rounded-sm bg-muted" />
+          <div className="mt-2 h-4 w-48 rounded-sm bg-muted/70" />
+          <div className="mt-6 grid grid-cols-2 gap-4">
+            {[0, 1, 2, 3].map((metric) => (
+              <div key={metric} className="space-y-2">
+                <div className="h-3 w-20 rounded-sm bg-muted/70" />
+                <div className="h-5 w-24 rounded-sm bg-muted" />
+              </div>
+            ))}
+          </div>
+          <div className="mt-6 space-y-2 border-t border-border/70 pt-4">
+            <div className="h-4 w-40 rounded-sm bg-muted/70" />
+            <div className="h-2 w-full rounded-full bg-muted" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
-type ChecklistRow = {
-  id: string;
-  machine_id: string | null;
-  status: "pending" | "completed" | "failed";
-  created_at: string;
-};
+function ErrorPanel({
+  title,
+  message,
+  onRetry,
+}: {
+  title: string;
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <Panel className="border-destructive/25">
+      <div className="flex flex-col items-center px-6 py-10 text-center" role="alert">
+        <span className="flex size-11 items-center justify-center rounded-full border border-destructive/30 bg-destructive/10 text-destructive">
+          <AlertTriangle className="size-5" aria-hidden="true" />
+        </span>
+        <h2 className="mt-3 text-base font-semibold text-foreground">{title}</h2>
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">{message}</p>
+        <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
+          Tentar novamente
+        </Button>
+      </div>
+    </Panel>
+  );
+}
 
-type CompanyRow = { id: string; name: string };
-
-const STATUS_COLORS: Record<ChecklistRow["status"], string> = {
-  completed: "hsl(142 71% 45%)",
-  pending: "hsl(38 92% 50%)",
-  failed: "hsl(0 84% 60%)",
-};
-
-const STATUS_LABELS: Record<ChecklistRow["status"], string> = {
-  completed: "Concluídos",
-  pending: "Pendentes",
-  failed: "Falhas",
-};
-
-function MachinesDashboardPage() {
-  const [machines, setMachines] = useState<MachineRow[]>([]);
-  const [checklists, setChecklists] = useState<ChecklistRow[]>([]);
-  const [companies, setCompanies] = useState<CompanyRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let mounted = true;
-    async function load() {
-      setLoading(true);
-      setError("");
-      try {
-        const since = new Date();
-        since.setDate(since.getDate() - 29);
-        since.setHours(0, 0, 0, 0);
-
-        const [m, c, co] = await Promise.all([
-          supabase.from("machines").select("id,name,identifier,is_active,company_id,created_at"),
-          supabase
-            .from("checklists")
-            .select("id,machine_id,status,created_at")
-            .gte("created_at", since.toISOString()),
-          supabase.from("companies").select("id,name"),
-        ]);
-        if (m.error) throw m.error;
-        if (c.error) throw c.error;
-        if (co.error) throw co.error;
-        if (!mounted) return;
-        setMachines((m.data ?? []) as MachineRow[]);
-        setChecklists((c.data ?? []) as ChecklistRow[]);
-        setCompanies((co.data ?? []) as CompanyRow[]);
-      } catch {
-        if (mounted) setError("Não foi possível carregar as métricas do maquinário.");
-      } finally {
-        if (mounted) setLoading(false);
-      }
+function FleetSummary({ views }: { views: MachineView[] }) {
+  const counts = useMemo(() => {
+    const byStatus = new Map<string, number>();
+    let inactive = 0;
+    for (const view of views) {
+      const key = view.machine.status ?? "";
+      byStatus.set(key, (byStatus.get(key) ?? 0) + 1);
+      if (!view.machine.is_active) inactive += 1;
     }
-    load();
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    return { byStatus, inactive };
+  }, [views]);
 
-  const totals = useMemo(() => {
-    const active = machines.filter((x) => x.is_active).length;
-    const inactive = machines.length - active;
-    const completed = checklists.filter((x) => x.status === "completed").length;
-    const rate = checklists.length
-      ? Math.round((completed / checklists.length) * 100)
-      : 0;
-    return {
-      total: machines.length,
-      active,
-      inactive,
-      checklists: checklists.length,
-      completionRate: rate,
-    };
-  }, [machines, checklists]);
-
-  const perMachine = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const c of checklists) {
-      if (!c.machine_id) continue;
-      counts.set(c.machine_id, (counts.get(c.machine_id) ?? 0) + 1);
-    }
-    return machines
-      .map((m) => ({
-        name: m.name.length > 14 ? `${m.name.slice(0, 14)}…` : m.name,
-        total: counts.get(m.id) ?? 0,
-      }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 10);
-  }, [machines, checklists]);
-
-  const statusData = useMemo(() => {
-    const acc: Record<ChecklistRow["status"], number> = {
-      completed: 0,
-      pending: 0,
-      failed: 0,
-    };
-    for (const c of checklists) acc[c.status] += 1;
-    return (Object.keys(acc) as ChecklistRow["status"][]).map((k) => ({
-      name: STATUS_LABELS[k],
-      value: acc[k],
-      color: STATUS_COLORS[k],
-    }));
-  }, [checklists]);
-
-  const dailyData = useMemo(() => {
-    const days: { date: string; label: string; total: number }[] = [];
-    const map = new Map<string, number>();
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    for (let i = 29; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const key = d.toISOString().slice(0, 10);
-      map.set(key, 0);
-      days.push({
-        date: key,
-        label: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
-        total: 0,
-      });
-    }
-    for (const c of checklists) {
-      const key = c.created_at.slice(0, 10);
-      if (map.has(key)) map.set(key, (map.get(key) ?? 0) + 1);
-    }
-    return days.map((d) => ({ ...d, total: map.get(d.date) ?? 0 }));
-  }, [checklists]);
-
-  const perCompany = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const m of machines) {
-      if (!m.company_id) continue;
-      counts.set(m.company_id, (counts.get(m.company_id) ?? 0) + 1);
-    }
-    return companies
-      .map((co) => ({
-        name: co.name.length > 16 ? `${co.name.slice(0, 16)}…` : co.name,
-        total: counts.get(co.id) ?? 0,
-      }))
-      .filter((x) => x.total > 0)
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 8);
-  }, [machines, companies]);
-
-  const cards = [
-    { title: "Total de Máquinas", value: totals.total, icon: Truck, tint: "text-primary" },
-    { title: "Máquinas Ativas", value: totals.active, icon: Power, tint: "text-emerald-600" },
-    { title: "Máquinas Inativas", value: totals.inactive, icon: XCircle, tint: "text-rose-600" },
-    {
-      title: "Checklists (30d)",
-      value: totals.checklists,
-      icon: ClipboardList,
-      tint: "text-primary",
-    },
-    {
-      title: "Taxa de Conclusão",
-      value: `${totals.completionRate}%`,
-      icon: CheckCircle2,
-      tint: "text-emerald-600",
-    },
+  const items = [
+    ...Object.entries(MACHINE_STATUS_META).map(([key, meta]) => ({
+      key,
+      label: meta.label,
+      dot: meta.dot,
+      count: counts.byStatus.get(key) ?? 0,
+    })),
+    ...[...counts.byStatus.entries()]
+      .filter(([key]) => !MACHINE_STATUS_META[key])
+      .map(([key, count]) => ({
+        key,
+        label: machineStatusFor(key).label,
+        dot: machineStatusFor(key).dot,
+        count,
+      })),
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="rounded-lg bg-primary/10 p-2 text-primary">
-          <Activity className="size-5" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-semibold tracking-normal text-foreground">
-            Painel de Máquinas
+    <div className="dashboard-reveal flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 shadow-sm sm:px-5">
+      <span className="text-sm font-medium text-foreground">
+        {formatCount(views.length)} {views.length === 1 ? "máquina" : "máquinas"}
+      </span>
+      {items.map((item) => (
+        <span
+          key={item.key || "sem-status"}
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          <span className={cn("size-2 rounded-full", item.dot)} aria-hidden="true" />
+          {item.label}
+          <span className="font-display text-base font-semibold tabular-nums text-foreground">
+            {formatCount(item.count)}
+          </span>
+        </span>
+      ))}
+      {counts.inactive > 0 && (
+        <span className="text-xs text-muted-foreground">
+          {formatCount(counts.inactive)} inativa{counts.inactive === 1 ? "" : "s"}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function MachinesPage() {
+  const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
+    useWorkspace();
+  const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
+
+  const query = useQuery({
+    queryKey: ["machines", selectedCompanyId],
+    queryFn: () => fetchMachinesData(selectedCompanyId as string),
+    enabled: Boolean(selectedCompanyId),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+
+  const views = useMemo(() => (query.data ? buildMachineViews(query.data) : []), [query.data]);
+  const selectedView = useMemo(
+    () => views.find((view) => view.machine.id === selectedMachineId) ?? null,
+    [views, selectedMachineId],
+  );
+
+  const companyIsInactive =
+    selectedCompany !== null &&
+    (!selectedCompany.is_active ||
+      (selectedCompany.status !== null && selectedCompany.status !== "active"));
+  const waitingForWorkspace = companiesLoading && !selectedCompanyId && !companiesError;
+  const waitingForMachines = Boolean(selectedCompanyId) && query.isLoading;
+  const isInitialLoading = waitingForWorkspace || waitingForMachines;
+  const lastUpdated = query.data
+    ? `Atualizado às ${formatTime(query.data.fetchedAt)}`
+    : EMPTY_VALUE;
+
+  return (
+    <div className="mx-auto w-full max-w-[1440px] space-y-5">
+      <header className="dashboard-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-display text-4xl font-semibold leading-none tracking-tight text-foreground sm:text-5xl">
+            Máquinas
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Visão analítica do maquinário e checklists dos últimos 30 dias.
+          <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
+            <span>{formatLongDate()}</span>
+            <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
+            <span>
+              {waitingForMachines ? "Buscando máquinas..." : query.data ? lastUpdated : EMPTY_VALUE}
+            </span>
+            {companyIsInactive && (
+              <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                Empresa inativa
+              </span>
+            )}
           </p>
         </div>
-      </div>
 
-      {error && (
-        <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
+        <div className="flex w-full items-end gap-2 sm:w-auto">
+          <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void query.refetch()}
+            disabled={!selectedCompanyId || query.isFetching}
+            aria-label="Atualizar dados das máquinas"
+            className="h-10 w-10 shrink-0 border-border bg-card px-0 sm:w-auto sm:px-3.5"
+          >
+            <RefreshCw
+              className={cn(
+                "size-4",
+                query.isFetching && "animate-spin motion-reduce:animate-none",
+              )}
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">Atualizar</span>
+          </Button>
+        </div>
+      </header>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {cards.map((card) => (
-          <Card key={card.title} className="rounded-lg shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {card.title}
-              </CardTitle>
-              <card.icon className={`size-5 ${card.tint}`} />
-            </CardHeader>
-            <CardContent>
-              <p className="text-3xl font-semibold text-foreground">
-                {loading ? "—" : card.value}
-              </p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {companiesError ? (
+        <ErrorPanel
+          title="Não foi possível carregar as empresas"
+          message={companiesError}
+          onRetry={reloadCompanies}
+        />
+      ) : isInitialLoading ? (
+        <>
+          <span role="status" className="sr-only">
+            Carregando máquinas...
+          </span>
+          <MachinesSkeleton />
+        </>
+      ) : !selectedCompanyId ? (
+        <Panel>
+          <div className="flex flex-col items-center px-6 py-12 text-center">
+            <span className="flex size-11 items-center justify-center rounded-full border border-border bg-background/40 text-muted-foreground">
+              <Building2 className="size-5" aria-hidden="true" />
+            </span>
+            <h2 className="mt-3 text-base font-semibold text-foreground">
+              Nenhuma empresa disponível
+            </h2>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground">
+              Seu usuário não tem acesso a uma empresa ativa. Fale com o administrador para liberar
+              o acesso.
+            </p>
+          </div>
+        </Panel>
+      ) : query.isError ? (
+        <ErrorPanel
+          title="Não foi possível carregar as máquinas"
+          message="Os dados desta empresa não puderam ser lidos agora. Verifique a conexão e tente novamente."
+          onRetry={() => void query.refetch()}
+        />
+      ) : query.data ? (
+        <div key={selectedCompanyId} className="space-y-5">
+          <FleetSummary views={views} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2 rounded-lg shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-base font-semibold">
-              Checklists por dia (últimos 30 dias)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={dailyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                  interval={4}
+          {views.length > 0 ? (
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {views.map((view, index) => (
+                <MachineCard
+                  key={view.machine.id}
+                  view={view}
+                  onSelect={(selected) => setSelectedMachineId(selected.machine.id)}
+                  style={{ animationDelay: `${Math.min(index, 5) * 50}ms` }}
                 />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    border: "1px solid hsl(var(--border))",
-                    fontSize: 12,
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="total"
-                  stroke="hsl(var(--primary))"
-                  strokeWidth={2.5}
-                  dot={false}
-                  activeDot={{ r: 5 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-lg shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-base font-semibold">Status dos checklists</CardTitle>
-          </CardHeader>
-          <CardContent className="h-72">
-            {statusData.every((s) => s.value === 0) ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                Sem checklists no período.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 8,
-                      border: "1px solid hsl(var(--border))",
-                      fontSize: 12,
-                    }}
-                  />
-                  <Pie
-                    data={statusData}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={55}
-                    outerRadius={90}
-                    paddingAngle={2}
-                  >
-                    {statusData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-            <div className="mt-2 flex flex-wrap justify-center gap-3 text-xs text-muted-foreground">
-              {statusData.map((s) => (
-                <span key={s.name} className="flex items-center gap-1.5">
-                  <span
-                    className="inline-block size-2.5 rounded-full"
-                    style={{ backgroundColor: s.color }}
-                  />
-                  {s.name} ({s.value})
-                </span>
               ))}
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          ) : (
+            <Panel>
+              <PanelEmpty
+                icon={Truck}
+                title="Nenhuma máquina cadastrada"
+                description="As máquinas desta empresa aparecerão aqui com operador, horímetro, diesel e manutenção."
+              />
+            </Panel>
+          )}
+        </div>
+      ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="rounded-lg shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-base font-semibold">
-              Top 10 máquinas por checklists
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="h-80">
-            {perMachine.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                Nenhuma máquina cadastrada.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={perMachine} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                    angle={-20}
-                    textAnchor="end"
-                    height={60}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 8,
-                      border: "1px solid hsl(var(--border))",
-                      fontSize: 12,
-                    }}
-                  />
-                  <Bar dataKey="total" fill="hsl(var(--primary))" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-lg shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-base font-semibold">Máquinas por empresa</CardTitle>
-          </CardHeader>
-          <CardContent className="h-80">
-            {perCompany.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                Nenhuma máquina vinculada a empresas.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={perCompany}
-                  layout="vertical"
-                  margin={{ top: 8, right: 16, left: 8, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis
-                    type="number"
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                    width={110}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 8,
-                      border: "1px solid hsl(var(--border))",
-                      fontSize: 12,
-                    }}
-                  />
-                  <Bar dataKey="total" fill="hsl(var(--primary))" radius={[0, 6, 6, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <MachinePanel
+        view={selectedView}
+        open={Boolean(selectedView)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedMachineId(null);
+        }}
+      />
     </div>
   );
 }
