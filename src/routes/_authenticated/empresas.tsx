@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Outlet, createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AlertTriangle, Building2, Plus, RefreshCw, Search, X } from "lucide-react";
 
 import { Panel, PanelEmpty } from "@/components/dashboard/panel";
@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/empresas")({
       },
     ],
   }),
-  component: CompaniesPage,
+  component: CompaniesLayout,
 });
 
 function CompaniesSkeleton() {
@@ -177,6 +177,18 @@ function CompaniesToolbar({
       </div>
     </section>
   );
+}
+
+function CompaniesLayout() {
+  const isCompaniesList = useRouterState({
+    select: (state) => state.matches[state.matches.length - 1]?.routeId === Route.id,
+  });
+
+  if (!isCompaniesList) {
+    return <Outlet />;
+  }
+
+  return <CompaniesPage />;
 }
 
 function CompaniesPage() {
