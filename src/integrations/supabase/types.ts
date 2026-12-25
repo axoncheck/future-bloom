@@ -204,6 +204,44 @@ export type Database = {
         Update: FlexibleInsert<Database["public"]["Tables"]["daily_logs"]["Row"]>;
         Relationships: [];
       };
+      fuel_logs: {
+        Row: {
+          cost: number | null;
+          created_at: string;
+          fuel_type: string | null;
+          hour_meter: number | null;
+          id: string;
+          company_id: string | null;
+          location: string | null;
+          log_date: string;
+          liters: number | null;
+          machine_id: string | null;
+          notes: string | null;
+          odometer: number | null;
+          operator_id: string | null;
+          source: string | null;
+        };
+        Insert: FlexibleInsert<Database["public"]["Tables"]["fuel_logs"]["Row"]>;
+        Update: FlexibleInsert<Database["public"]["Tables"]["fuel_logs"]["Row"]>;
+        Relationships: [];
+      };
+      machine_categories: {
+        Row: {
+          company_id: string | null;
+          created_at: string;
+          description: string | null;
+          icon: string | null;
+          id: string;
+          is_active: boolean;
+          is_system: boolean;
+          measurement_type: string | null;
+          name: string;
+          updated_at: string;
+        };
+        Insert: FlexibleInsert<Database["public"]["Tables"]["machine_categories"]["Row"]>;
+        Update: FlexibleInsert<Database["public"]["Tables"]["machine_categories"]["Row"]>;
+        Relationships: [];
+      };
       machines: {
         Row: {
           brand: string | null;
@@ -284,6 +322,32 @@ export type Database = {
           updated_at?: string;
           year?: number | null;
         };
+        Relationships: [];
+      };
+      maintenance_plans: {
+        Row: {
+          base_hour_meter: number | null;
+          base_km: number | null;
+          company_id: string | null;
+          created_at: string;
+          id: string;
+          interval_hours: number | null;
+          interval_km: number | null;
+          is_active: boolean;
+          item_name: string;
+          last_notified_hour_meter: number | null;
+          last_notified_km: number | null;
+          last_service_hour_meter: number | null;
+          last_service_km: number | null;
+          machine_id: string | null;
+          target_hour_meter: number | null;
+          target_km: number | null;
+          updated_at: string;
+          warning_threshold_hours: number | null;
+          warning_threshold_km: number | null;
+        };
+        Insert: FlexibleInsert<Database["public"]["Tables"]["maintenance_plans"]["Row"]>;
+        Update: FlexibleInsert<Database["public"]["Tables"]["maintenance_plans"]["Row"]>;
         Relationships: [];
       };
       maintenance_orders: {
