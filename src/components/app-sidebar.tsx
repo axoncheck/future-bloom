@@ -1,14 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import {
-  Bell,
-  Building2,
-  ClipboardCheck,
-  LayoutDashboard,
-  Settings,
-  Truck,
-  Users,
-  Wrench,
-} from "lucide-react";
+import { Bell, Building2, ClipboardCheck, LayoutDashboard, Truck, Users } from "lucide-react";
 
 import {
   Sidebar,
@@ -32,8 +23,6 @@ const navigationItems = [
   { title: "Máquinas", url: "/maquinas", icon: Truck },
   { title: "Checklists", url: "/checklists", icon: ClipboardCheck },
   { title: "Alertas", url: "/alertas", icon: Bell },
-  { title: "OS", url: "/os", icon: Wrench },
-  { title: "Configurações", url: "/configuracoes", icon: Settings },
 ] as const;
 
 export function AppSidebar() {
@@ -52,7 +41,9 @@ export function AppSidebar() {
           />
           {!collapsed && (
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">AxonCheck</p>
+              <p className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+                AxonCheck
+              </p>
               <p className="truncate text-xs text-muted-foreground">Diário de Bordo</p>
             </div>
           )}
