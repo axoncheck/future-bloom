@@ -1,17 +1,30 @@
-import { Outlet, useNavigate } from "@tanstack/react-router";
-import { LogOut } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { CreditCard, LogOut } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { Button } from "@/components/ui/button";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { fetchCompanySubscription, isSubscriptionExpired } from "@/lib/subscriptions";
 import axonLogo from "@/assets/axon-logo.png";
 
 export function AppLayout() {
   const { userName, user, signOut } = useAuth();
+  const { selectedCompanyId } = useWorkspace();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  const subscriptionQuery = useQuery({
+    queryKey: ["company-subscription", selectedCompanyId],
+    queryFn: () => fetchCompanySubscription(selectedCompanyId as string),
+    enabled: Boolean(selectedCompanyId),
+    staleTime: 60_000,
+  });
+  const subscriptionExpired = subscriptionQuery.data
+    ? isSubscriptionExpired(subscriptionQuery.data.subscription)
+    : false;
 
   async function handleSignOut() {
     await queryClient.cancelQueries();
@@ -46,6 +59,21 @@ export function AppLayout() {
             </div>
           </header>
           <main className="flex-1 overflow-x-hidden p-4 md:p-6">
+            {subscriptionExpired && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3"
+              >
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  <CreditCard className="size-4" />
+                  Assinatura vencida — novos checklists estão bloqueados. Seus dados estão
+                  preservados.
+                </p>
+                <Button asChild size="sm">
+                  <Link to="/assinar">Ver assinatura</Link>
+                </Button>
+              </div>
+            )}
             <Outlet />
           </main>
         </div>

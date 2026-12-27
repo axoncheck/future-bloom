@@ -9,26 +9,32 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as CadastroRouteImport } from './routes/cadastro'
-import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as CadastroAguardandoLiberacaoRouteImport } from './routes/cadastro.aguardando-liberacao'
-import { Route as AuthenticatedOsRouteImport } from './routes/_authenticated/os'
-import { Route as AuthenticatedOperadoresRouteImport } from './routes/_authenticated/operadores'
-import { Route as AuthenticatedMaquinasRouteImport } from './routes/_authenticated/maquinas'
-import { Route as AuthenticatedEmpresasRouteImport } from './routes/_authenticated/empresas'
-import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
-import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
-import { Route as AuthenticatedChecklistsRouteImport } from './routes/_authenticated/checklists'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as CadastroRouteImport } from './routes/cadastro'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedAlertasRouteImport } from './routes/_authenticated/alertas'
+import { Route as AuthenticatedAssinarRouteImport } from './routes/_authenticated/assinar'
+import { Route as AuthenticatedCadastrosPendentesRouteImport } from './routes/_authenticated/cadastros-pendentes'
+import { Route as AuthenticatedChecklistsRouteImport } from './routes/_authenticated/checklists'
+import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
+import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedEmpresasRouteImport } from './routes/_authenticated/empresas'
+import { Route as AuthenticatedMaquinasRouteImport } from './routes/_authenticated/maquinas'
+import { Route as AuthenticatedOperadoresRouteImport } from './routes/_authenticated/operadores'
+import { Route as AuthenticatedOsRouteImport } from './routes/_authenticated/os'
+import { Route as CadastroAguardandoLiberacaoRouteImport } from './routes/cadastro.aguardando-liberacao'
 import { Route as AuthenticatedEmpresasNovaRouteImport } from './routes/_authenticated/empresas.nova'
-import { Route as AuthenticatedEmpresasIdEditarRouteImport } from './routes/_authenticated/empresas.$id.editar'
 import { Route as AuthenticatedEmpresasIdConfiguracoesRouteImport } from './routes/_authenticated/empresas.$id.configuracoes'
+import { Route as AuthenticatedEmpresasIdEditarRouteImport } from './routes/_authenticated/empresas.$id.editar'
 
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
+  id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CadastroRoute = CadastroRouteImport.update({
@@ -36,44 +42,30 @@ const CadastroRoute = CadastroRouteImport.update({
   path: '/cadastro',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
-  id: '/_authenticated',
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
+const AuthenticatedAlertasRoute = AuthenticatedAlertasRouteImport.update({
+  id: '/alertas',
+  path: '/alertas',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const CadastroAguardandoLiberacaoRoute =
-  CadastroAguardandoLiberacaoRouteImport.update({
-    id: '/aguardando-liberacao',
-    path: '/aguardando-liberacao',
-    getParentRoute: () => CadastroRoute,
+const AuthenticatedAssinarRoute = AuthenticatedAssinarRouteImport.update({
+  id: '/assinar',
+  path: '/assinar',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedCadastrosPendentesRoute =
+  AuthenticatedCadastrosPendentesRouteImport.update({
+    id: '/cadastros-pendentes',
+    path: '/cadastros-pendentes',
+    getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedOsRoute = AuthenticatedOsRouteImport.update({
-  id: '/os',
-  path: '/os',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedOperadoresRoute = AuthenticatedOperadoresRouteImport.update({
-  id: '/operadores',
-  path: '/operadores',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedMaquinasRoute = AuthenticatedMaquinasRouteImport.update({
-  id: '/maquinas',
-  path: '/maquinas',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedEmpresasRoute = AuthenticatedEmpresasRouteImport.update({
-  id: '/empresas',
-  path: '/empresas',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
+const AuthenticatedChecklistsRoute = AuthenticatedChecklistsRouteImport.update({
+  id: '/checklists',
+  path: '/checklists',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedConfiguracoesRoute =
@@ -82,26 +74,41 @@ const AuthenticatedConfiguracoesRoute =
     path: '/configuracoes',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedChecklistsRoute = AuthenticatedChecklistsRouteImport.update({
-  id: '/checklists',
-  path: '/checklists',
+const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedAlertasRoute = AuthenticatedAlertasRouteImport.update({
-  id: '/alertas',
-  path: '/alertas',
+const AuthenticatedEmpresasRoute = AuthenticatedEmpresasRouteImport.update({
+  id: '/empresas',
+  path: '/empresas',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMaquinasRoute = AuthenticatedMaquinasRouteImport.update({
+  id: '/maquinas',
+  path: '/maquinas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedOperadoresRoute = AuthenticatedOperadoresRouteImport.update({
+  id: '/operadores',
+  path: '/operadores',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedOsRoute = AuthenticatedOsRouteImport.update({
+  id: '/os',
+  path: '/os',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const CadastroAguardandoLiberacaoRoute =
+  CadastroAguardandoLiberacaoRouteImport.update({
+    id: '/aguardando-liberacao',
+    path: '/aguardando-liberacao',
+    getParentRoute: () => CadastroRoute,
+  } as any)
 const AuthenticatedEmpresasNovaRoute =
   AuthenticatedEmpresasNovaRouteImport.update({
     id: '/nova',
     path: '/nova',
-    getParentRoute: () => AuthenticatedEmpresasRoute,
-  } as any)
-const AuthenticatedEmpresasIdEditarRoute =
-  AuthenticatedEmpresasIdEditarRouteImport.update({
-    id: '/$id/editar',
-    path: '/$id/editar',
     getParentRoute: () => AuthenticatedEmpresasRoute,
   } as any)
 const AuthenticatedEmpresasIdConfiguracoesRoute =
@@ -110,12 +117,20 @@ const AuthenticatedEmpresasIdConfiguracoesRoute =
     path: '/$id/configuracoes',
     getParentRoute: () => AuthenticatedEmpresasRoute,
   } as any)
+const AuthenticatedEmpresasIdEditarRoute =
+  AuthenticatedEmpresasIdEditarRouteImport.update({
+    id: '/$id/editar',
+    path: '/$id/editar',
+    getParentRoute: () => AuthenticatedEmpresasRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cadastro': typeof CadastroRouteWithChildren
   '/login': typeof LoginRoute
   '/alertas': typeof AuthenticatedAlertasRoute
+  '/assinar': typeof AuthenticatedAssinarRoute
+  '/cadastros-pendentes': typeof AuthenticatedCadastrosPendentesRoute
   '/checklists': typeof AuthenticatedChecklistsRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -133,6 +148,8 @@ export interface FileRoutesByTo {
   '/cadastro': typeof CadastroRouteWithChildren
   '/login': typeof LoginRoute
   '/alertas': typeof AuthenticatedAlertasRoute
+  '/assinar': typeof AuthenticatedAssinarRoute
+  '/cadastros-pendentes': typeof AuthenticatedCadastrosPendentesRoute
   '/checklists': typeof AuthenticatedChecklistsRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -152,6 +169,8 @@ export interface FileRoutesById {
   '/cadastro': typeof CadastroRouteWithChildren
   '/login': typeof LoginRoute
   '/_authenticated/alertas': typeof AuthenticatedAlertasRoute
+  '/_authenticated/assinar': typeof AuthenticatedAssinarRoute
+  '/_authenticated/cadastros-pendentes': typeof AuthenticatedCadastrosPendentesRoute
   '/_authenticated/checklists': typeof AuthenticatedChecklistsRoute
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
@@ -171,6 +190,8 @@ export interface FileRouteTypes {
     | '/cadastro'
     | '/login'
     | '/alertas'
+    | '/assinar'
+    | '/cadastros-pendentes'
     | '/checklists'
     | '/configuracoes'
     | '/dashboard'
@@ -188,6 +209,8 @@ export interface FileRouteTypes {
     | '/cadastro'
     | '/login'
     | '/alertas'
+    | '/assinar'
+    | '/cadastros-pendentes'
     | '/checklists'
     | '/configuracoes'
     | '/dashboard'
@@ -206,6 +229,8 @@ export interface FileRouteTypes {
     | '/cadastro'
     | '/login'
     | '/_authenticated/alertas'
+    | '/_authenticated/assinar'
+    | '/_authenticated/cadastros-pendentes'
     | '/_authenticated/checklists'
     | '/_authenticated/configuracoes'
     | '/_authenticated/dashboard'
@@ -228,18 +253,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/cadastro': {
-      id: '/cadastro'
-      path: '/cadastro'
-      fullPath: '/cadastro'
-      preLoaderRoute: typeof CadastroRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated': {
@@ -249,60 +267,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/cadastro': {
+      id: '/cadastro'
+      path: '/cadastro'
+      fullPath: '/cadastro'
+      preLoaderRoute: typeof CadastroRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/cadastro/aguardando-liberacao': {
-      id: '/cadastro/aguardando-liberacao'
-      path: '/aguardando-liberacao'
-      fullPath: '/cadastro/aguardando-liberacao'
-      preLoaderRoute: typeof CadastroAguardandoLiberacaoRouteImport
-      parentRoute: typeof CadastroRoute
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/os': {
-      id: '/_authenticated/os'
-      path: '/os'
-      fullPath: '/os'
-      preLoaderRoute: typeof AuthenticatedOsRouteImport
+    '/_authenticated/alertas': {
+      id: '/_authenticated/alertas'
+      path: '/alertas'
+      fullPath: '/alertas'
+      preLoaderRoute: typeof AuthenticatedAlertasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/operadores': {
-      id: '/_authenticated/operadores'
-      path: '/operadores'
-      fullPath: '/operadores'
-      preLoaderRoute: typeof AuthenticatedOperadoresRouteImport
+    '/_authenticated/assinar': {
+      id: '/_authenticated/assinar'
+      path: '/assinar'
+      fullPath: '/assinar'
+      preLoaderRoute: typeof AuthenticatedAssinarRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/maquinas': {
-      id: '/_authenticated/maquinas'
-      path: '/maquinas'
-      fullPath: '/maquinas'
-      preLoaderRoute: typeof AuthenticatedMaquinasRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/empresas': {
-      id: '/_authenticated/empresas'
-      path: '/empresas'
-      fullPath: '/empresas'
-      preLoaderRoute: typeof AuthenticatedEmpresasRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/dashboard': {
-      id: '/_authenticated/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/configuracoes': {
-      id: '/_authenticated/configuracoes'
-      path: '/configuracoes'
-      fullPath: '/configuracoes'
-      preLoaderRoute: typeof AuthenticatedConfiguracoesRouteImport
+    '/_authenticated/cadastros-pendentes': {
+      id: '/_authenticated/cadastros-pendentes'
+      path: '/cadastros-pendentes'
+      fullPath: '/cadastros-pendentes'
+      preLoaderRoute: typeof AuthenticatedCadastrosPendentesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/checklists': {
@@ -312,12 +309,54 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedChecklistsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/alertas': {
-      id: '/_authenticated/alertas'
-      path: '/alertas'
-      fullPath: '/alertas'
-      preLoaderRoute: typeof AuthenticatedAlertasRouteImport
+    '/_authenticated/configuracoes': {
+      id: '/_authenticated/configuracoes'
+      path: '/configuracoes'
+      fullPath: '/configuracoes'
+      preLoaderRoute: typeof AuthenticatedConfiguracoesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/dashboard': {
+      id: '/_authenticated/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/empresas': {
+      id: '/_authenticated/empresas'
+      path: '/empresas'
+      fullPath: '/empresas'
+      preLoaderRoute: typeof AuthenticatedEmpresasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/maquinas': {
+      id: '/_authenticated/maquinas'
+      path: '/maquinas'
+      fullPath: '/maquinas'
+      preLoaderRoute: typeof AuthenticatedMaquinasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/operadores': {
+      id: '/_authenticated/operadores'
+      path: '/operadores'
+      fullPath: '/operadores'
+      preLoaderRoute: typeof AuthenticatedOperadoresRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/os': {
+      id: '/_authenticated/os'
+      path: '/os'
+      fullPath: '/os'
+      preLoaderRoute: typeof AuthenticatedOsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/cadastro/aguardando-liberacao': {
+      id: '/cadastro/aguardando-liberacao'
+      path: '/aguardando-liberacao'
+      fullPath: '/cadastro/aguardando-liberacao'
+      preLoaderRoute: typeof CadastroAguardandoLiberacaoRouteImport
+      parentRoute: typeof CadastroRoute
     }
     '/_authenticated/empresas/nova': {
       id: '/_authenticated/empresas/nova'
@@ -326,18 +365,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedEmpresasNovaRouteImport
       parentRoute: typeof AuthenticatedEmpresasRoute
     }
-    '/_authenticated/empresas/$id/editar': {
-      id: '/_authenticated/empresas/$id/editar'
-      path: '/$id/editar'
-      fullPath: '/empresas/$id/editar'
-      preLoaderRoute: typeof AuthenticatedEmpresasIdEditarRouteImport
-      parentRoute: typeof AuthenticatedEmpresasRoute
-    }
     '/_authenticated/empresas/$id/configuracoes': {
       id: '/_authenticated/empresas/$id/configuracoes'
       path: '/$id/configuracoes'
       fullPath: '/empresas/$id/configuracoes'
       preLoaderRoute: typeof AuthenticatedEmpresasIdConfiguracoesRouteImport
+      parentRoute: typeof AuthenticatedEmpresasRoute
+    }
+    '/_authenticated/empresas/$id/editar': {
+      id: '/_authenticated/empresas/$id/editar'
+      path: '/$id/editar'
+      fullPath: '/empresas/$id/editar'
+      preLoaderRoute: typeof AuthenticatedEmpresasIdEditarRouteImport
       parentRoute: typeof AuthenticatedEmpresasRoute
     }
   }
@@ -363,6 +402,8 @@ const AuthenticatedEmpresasRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAlertasRoute: typeof AuthenticatedAlertasRoute
+  AuthenticatedAssinarRoute: typeof AuthenticatedAssinarRoute
+  AuthenticatedCadastrosPendentesRoute: typeof AuthenticatedCadastrosPendentesRoute
   AuthenticatedChecklistsRoute: typeof AuthenticatedChecklistsRoute
   AuthenticatedConfiguracoesRoute: typeof AuthenticatedConfiguracoesRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
@@ -374,6 +415,8 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAlertasRoute: AuthenticatedAlertasRoute,
+  AuthenticatedAssinarRoute: AuthenticatedAssinarRoute,
+  AuthenticatedCadastrosPendentesRoute: AuthenticatedCadastrosPendentesRoute,
   AuthenticatedChecklistsRoute: AuthenticatedChecklistsRoute,
   AuthenticatedConfiguracoesRoute: AuthenticatedConfiguracoesRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
