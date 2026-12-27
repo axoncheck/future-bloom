@@ -2,7 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import axonLogo from "@/assets/axon-logo.png.asset.json";
+import axonLogo from "@/assets/axon-logo.png";
 
 const WHATSAPP_NUMBER = "5565992334119";
 const WHATSAPP_MESSAGE =
@@ -29,7 +29,7 @@ function AguardandoLiberacaoPage() {
     <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
       <section className="w-full max-w-lg rounded-lg border bg-card p-8 text-center shadow-sm">
         <img
-          src={axonLogo.url}
+          src={axonLogo}
           alt="Axon"
           className="mx-auto mb-6 size-16 rounded-xl object-contain shadow-sm"
         />

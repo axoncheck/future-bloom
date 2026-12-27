@@ -14,7 +14,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
-import axonLogo from "@/assets/axon-logo.png.asset.json";
+import axonLogo from "@/assets/axon-logo.png";
 
 const navigationItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
@@ -35,7 +35,7 @@ export function AppSidebar() {
       <SidebarHeader className="border-b border-sidebar-border px-4 py-4">
         <div className="flex items-center gap-3">
           <img
-            src={axonLogo.url}
+            src={axonLogo}
             alt="Axon"
             className="size-9 shrink-0 rounded-md object-contain ring-1 ring-sidebar-border"
           />
