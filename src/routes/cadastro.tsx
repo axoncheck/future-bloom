@@ -1,5 +1,12 @@
 import { FormEvent, useState } from "react";
-import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  Outlet,
+  createFileRoute,
+  redirect,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -27,6 +34,18 @@ export const Route = createFileRoute("/cadastro")({
 type Errors = Partial<Record<"name" | "email" | "phone" | "company" | "password" | "confirm", string>>;
 
 function CadastroPage() {
+  // /cadastro/aguardando-liberacao é rota filha: sem este Outlet a URL muda
+  // após o signup mas o formulário continua visível (sem retorno ao usuário).
+  const isCadastroRoute = useRouterState({
+    select: (state) => state.matches[state.matches.length - 1]?.routeId === Route.id,
+  });
+  if (!isCadastroRoute) {
+    return <Outlet />;
+  }
+  return <CadastroForm />;
+}
+
+function CadastroForm() {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -82,7 +101,11 @@ function CadastroPage() {
         }
         return;
       }
-      navigate({ to: "/cadastro/aguardando-liberacao", replace: true });
+      navigate({
+        to: "/cadastro/aguardando-liberacao",
+        search: { email: email.trim() },
+        replace: true,
+      });
     } catch {
       setSubmitError("Erro inesperado. Tente novamente.");
     } finally {
@@ -153,7 +176,7 @@ function CadastroPage() {
 
           <Button type="submit" className="h-11 w-full" disabled={submitting}>
             {submitting && <Loader2 className="size-4 animate-spin" />}
-            Criar conta
+            {submitting ? "Criando sua conta..." : "Criar conta"}
           </Button>
         </form>
 

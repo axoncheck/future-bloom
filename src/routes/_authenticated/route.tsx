@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_authenticated")({
 
     if (!profile || !profile.is_active) {
       await supabase.auth.signOut();
-      throw redirect({ to: "/cadastro/aguardando-liberacao" });
+      throw redirect({ to: "/cadastro/aguardando-liberacao", search: { email: undefined } });
     }
 
     return { user: data.user, profile };
