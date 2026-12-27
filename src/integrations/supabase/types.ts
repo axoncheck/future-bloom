@@ -466,6 +466,7 @@ export type Database = {
           company_name: string;
           created_at: string;
           email: string;
+          email_confirmed_at: string | null;
           id: string;
           name: string;
           phone: string | null;
@@ -537,6 +538,18 @@ export type Database = {
       };
       reject_signup_request: {
         Args: { p_request_id: string };
+        Returns: boolean;
+      };
+      deactivate_company: {
+        Args: { p_company_id: string; p_confirm_name: string };
+        Returns: boolean;
+      };
+      reactivate_company: {
+        Args: { p_company_id: string };
+        Returns: boolean;
+      };
+      delete_company: {
+        Args: { p_company_id: string; p_confirm_name: string };
         Returns: boolean;
       };
       activate_plan: {

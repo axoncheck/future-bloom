@@ -23,6 +23,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -119,6 +120,10 @@ function CompanySettingsPage() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [togglingActive, setTogglingActive] = useState(false);
   const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deactivateName, setDeactivateName] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteName, setDeleteName] = useState("");
+  const [deletingCompany, setDeletingCompany] = useState(false);
 
   const [planDialogOpen, setPlanDialogOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PlanType>("basic");
@@ -175,7 +180,7 @@ function CompanySettingsPage() {
       return;
     }
     setTogglingActive(true);
-    const { error } = await supabase.from("companies").update({ is_active: true }).eq("id", id);
+    const { error } = await supabase.rpc("reactivate_company", { p_company_id: id });
     setTogglingActive(false);
     if (error) {
       toast.error("Não foi possível atualizar o status.", { description: error.message });
@@ -187,15 +192,36 @@ function CompanySettingsPage() {
 
   async function confirmDeactivate() {
     setTogglingActive(true);
-    const { error } = await supabase.from("companies").update({ is_active: false }).eq("id", id);
+    const { error } = await supabase.rpc("deactivate_company", {
+      p_company_id: id,
+      p_confirm_name: deactivateName.trim(),
+    });
     setTogglingActive(false);
     setDeactivateOpen(false);
+    setDeactivateName("");
     if (error) {
       toast.error("Não foi possível desativar.", { description: error.message });
       return;
     }
     toast.success("Empresa desativada.");
     await refreshCompany();
+  }
+
+  async function confirmDeleteCompany() {
+    setDeletingCompany(true);
+    const { error } = await supabase.rpc("delete_company", {
+      p_company_id: id,
+      p_confirm_name: deleteName.trim(),
+    });
+    setDeletingCompany(false);
+    setDeleteOpen(false);
+    setDeleteName("");
+    if (error) {
+      toast.error("Não foi possível excluir a empresa.", { description: error.message });
+      return;
+    }
+    toast.success("Empresa excluída definitivamente.");
+    navigate({ to: "/empresas" });
   }
 
   async function handleSaveSettings() {
@@ -325,7 +351,8 @@ function CompanySettingsPage() {
               Empresa {company.is_active ? "ativa" : "inativa"}
             </p>
             <p className="text-xs text-muted-foreground">
-              Empresas inativas deixam de aparecer nas operações e nos dashboards.
+              A empresa desativada continua visível na lista, marcada como inativa, e para de
+              aceitar novos checklists.
             </p>
           </div>
           <Switch
@@ -334,20 +361,60 @@ function CompanySettingsPage() {
             onCheckedChange={handleToggleActive}
           />
         </div>
+        {!company.is_active && (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={togglingActive || !isSuperAdmin}
+              onClick={() => void handleToggleActive(true)}
+            >
+              Reativar empresa
+            </Button>
+            {!isSuperAdmin && (
+              <p className="text-xs text-muted-foreground">
+                Reativação restrita ao administrador do sistema.
+              </p>
+            )}
+          </div>
+        )}
       </section>
 
-      <AlertDialog open={deactivateOpen} onOpenChange={setDeactivateOpen}>
+      <AlertDialog
+        open={deactivateOpen}
+        onOpenChange={(open) => {
+          setDeactivateOpen(open);
+          if (!open) setDeactivateName("");
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Desativar empresa?</AlertDialogTitle>
             <AlertDialogDescription>
-              A empresa deixará de aparecer em listagens operacionais, novos checklists ficam
-              bloqueados e os operadores perdem acesso. Você pode reativá-la a qualquer momento.
+              A empresa continuará visível marcada como inativa, novos checklists ficam bloqueados
+              e os operadores perdem acesso operacional. Você pode reativá-la a qualquer momento.
+              Para confirmar, digite o nome da empresa.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="deactivate-company-name">Nome da empresa</Label>
+            <Input
+              id="deactivate-company-name"
+              value={deactivateName}
+              onChange={(event) => setDeactivateName(event.target.value)}
+              placeholder={company.name}
+              autoComplete="off"
+            />
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={togglingActive}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDeactivate} disabled={togglingActive}>
+            <AlertDialogAction
+              onClick={confirmDeactivate}
+              disabled={
+                togglingActive ||
+                deactivateName.trim().toLowerCase() !== company.name.trim().toLowerCase()
+              }
+            >
               Desativar
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -543,6 +610,70 @@ function CompanySettingsPage() {
             <AlertDialogCancel disabled={changingPlan}>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={confirmChangePlan} disabled={changingPlan}>
               Confirmar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {isSuperAdmin && (
+        <section className="rounded-lg border border-destructive/40 bg-card p-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-destructive">
+            Zona de risco
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Excluir esta empresa apaga definitivamente máquinas, operadores, mecânicos, checklists
+            e todo o histórico operacional, alertas, assinatura/pagamentos vinculados e os
+            usuários da empresa. Não há como desfazer.
+          </p>
+          <Button
+            type="button"
+            variant="destructive"
+            className="mt-4"
+            onClick={() => setDeleteOpen(true)}
+          >
+            Excluir empresa
+          </Button>
+        </section>
+      )}
+
+      <AlertDialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          setDeleteOpen(open);
+          if (!open) setDeleteName("");
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir empresa definitivamente?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta ação apaga {company.name} e todo o seu histórico: máquinas, operadores,
+              checklists, alertas, registros operacionais, assinatura/pagamentos vinculados e
+              usuários da empresa. Não é possível desfazer. Para confirmar, digite o nome da
+              empresa.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="delete-company-name">Nome da empresa</Label>
+            <Input
+              id="delete-company-name"
+              value={deleteName}
+              onChange={(event) => setDeleteName(event.target.value)}
+              placeholder={company.name}
+              autoComplete="off"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingCompany}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeleteCompany}
+              disabled={
+                deletingCompany ||
+                deleteName.trim().toLowerCase() !== company.name.trim().toLowerCase()
+              }
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Excluir definitivamente
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
