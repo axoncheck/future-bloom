@@ -7,7 +7,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
+import { AlertCircle, KeyRound, Loader2, LogIn, MessageCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,123 @@ export const Route = createFileRoute("/cadastro")({
 
 type Errors = Partial<Record<"name" | "email" | "phone" | "company" | "password" | "confirm", string>>;
 
+type SignupErrorKind =
+  | "duplicate"
+  | "weak_password"
+  | "rate_limit"
+  | "invalid_email"
+  | "disabled"
+  | "network"
+  | "generic";
+
+type SignupError = { kind: SignupErrorKind; title: string; message: string };
+
+const SUPPORT_WHATSAPP = "5565992334119";
+
+function classifySignupError(error: unknown): SignupError {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const code = (error as { code?: string } | null)?.code ?? "";
+  const msg = raw.toLowerCase();
+
+  if (
+    code === "user_already_exists" ||
+    code === "email_exists" ||
+    msg.includes("already") ||
+    msg.includes("registered") ||
+    msg.includes("exists")
+  ) {
+    return {
+      kind: "duplicate",
+      title: "Este email já está cadastrado",
+      message:
+        "Já existe uma conta com este email. Se você já confirmou seu email, entre com sua senha. Se não lembra a senha, recupere o acesso abaixo — não é preciso criar outra conta.",
+    };
+  }
+  if (
+    code === "weak_password" ||
+    msg.includes("pwned") ||
+    msg.includes("weak password") ||
+    (msg.includes("password") && (msg.includes("at least") || msg.includes("should") || msg.includes("must")))
+  ) {
+    return {
+      kind: "weak_password",
+      title: "Senha não aceita",
+      message:
+        "Use pelo menos 8 caracteres, misturando letras maiúsculas, minúsculas e números. Evite senhas comuns ou repetidas (ex.: datas, sequências e palavras óbvias).",
+    };
+  }
+  if (
+    code === "over_email_send_rate_limit" ||
+    code === "over_request_rate_limit" ||
+    msg.includes("rate limit") ||
+    msg.includes("too many requests")
+  ) {
+    return {
+      kind: "rate_limit",
+      title: "Muitas tentativas em pouco tempo",
+      message:
+        "O limite de envio de emails de confirmação foi atingido. Aguarde alguns minutos antes de tentar de novo e verifique também a caixa de spam — o email anterior pode já ter chegado.",
+    };
+  }
+  if (code === "email_address_invalid" || (msg.includes("email") && msg.includes("invalid"))) {
+    return {
+      kind: "invalid_email",
+      title: "Email inválido",
+      message:
+        "Confira o endereço digitado (sem espaços e com o domínio completo, ex.: nome@empresa.com) e tente novamente.",
+    };
+  }
+  if (code === "signup_disabled" || msg.includes("not allowed") || msg.includes("disabled")) {
+    return {
+      kind: "disabled",
+      title: "Cadastros temporariamente indisponíveis",
+      message:
+        "No momento não estamos aceitando novos cadastros por aqui. Fale com nosso suporte no WhatsApp para criar sua conta.",
+    };
+  }
+  if (error instanceof TypeError || msg.includes("fetch") || msg.includes("network")) {
+    return {
+      kind: "network",
+      title: "Sem conexão",
+      message:
+        "Não foi possível falar com o servidor. Verifique sua conexão com a internet e tente novamente.",
+    };
+  }
+  return {
+    kind: "generic",
+    title: "Não foi possível concluir o cadastro",
+    message:
+      "Algo não saiu como esperado. Tente novamente em instantes; se o problema continuar, fale com nosso suporte no WhatsApp.",
+  };
+}
+
+const WEAK_PASSWORD_ERROR: SignupError = {
+  kind: "weak_password",
+  title: "Senha não aceita",
+  message:
+    "Use pelo menos 8 caracteres, misturando letras maiúsculas, minúsculas e números. Evite senhas comuns ou repetidas (ex.: datas, sequências e palavras óbvias).",
+};
+
+// Senhas mais comuns/vazadas: o servidor pode aceitá-las, então barrar aqui
+// com a mesma mensagem do painel (nunca seguir em silêncio).
+const COMMON_PASSWORDS = new Set([
+  "password",
+  "12345678",
+  "123456789",
+  "1234567890",
+  "qwerty123",
+  "admin123",
+  "senha123",
+  "abcd1234",
+]);
+
+const DUPLICATE_ERROR: SignupError = {
+  kind: "duplicate",
+  title: "Este email já está cadastrado",
+  message:
+    "Já existe uma conta com este email. Se você já confirmou seu email, entre com sua senha. Se não lembra a senha, recupere o acesso abaixo — não é preciso criar outra conta.",
+};
+
 function CadastroPage() {
   // /cadastro/aguardando-liberacao é rota filha: sem este Outlet a URL muda
   // após o signup mas o formulário continua visível (sem retorno ao usuário).
@@ -54,8 +171,11 @@ function CadastroForm() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<Errors>({});
-  const [submitError, setSubmitError] = useState("");
+  const [submitError, setSubmitError] = useState<SignupError | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [recoverySent, setRecoverySent] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
 
   function validate(): Errors {
     const e: Errors = {};
@@ -71,14 +191,20 @@ function CadastroForm() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitError("");
+    setSubmitError(null);
+    setRecoverySent(false);
+    setRecoveryError("");
     const validation = validate();
     setErrors(validation);
     if (Object.keys(validation).length > 0) return;
+    if (COMMON_PASSWORDS.has(password.toLowerCase())) {
+      setSubmitError(WEAK_PASSWORD_ERROR);
+      return;
+    }
 
     setSubmitting(true);
     try {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
@@ -91,14 +217,14 @@ function CadastroForm() {
         },
       });
       if (error) {
-        const msg = error.message.toLowerCase();
-        if (msg.includes("registered") || msg.includes("exists")) {
-          setSubmitError("Este email já está cadastrado.");
-        } else if (msg.includes("password") || msg.includes("pwned")) {
-          setSubmitError("Senha muito fraca ou vazada. Use uma senha mais forte.");
-        } else {
-          setSubmitError("Não foi possível concluir o cadastro. Tente novamente.");
-        }
+        setSubmitError(classifySignupError(error));
+        return;
+      }
+      // Supabase, com confirmação de email ativa, responde sucesso falso para
+      // email já cadastrado (usuário sem identities, sem enviar email): tratar
+      // como duplicado em vez de navegarmos para a tela de confirmação.
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setSubmitError(DUPLICATE_ERROR);
         return;
       }
       navigate({
@@ -106,10 +232,33 @@ function CadastroForm() {
         search: { email: email.trim() },
         replace: true,
       });
-    } catch {
-      setSubmitError("Erro inesperado. Tente novamente.");
+    } catch (caught) {
+      setSubmitError(classifySignupError(caught));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleRecoverPassword() {
+    setRecoveryError("");
+    setRecoverySent(false);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setRecoveryError("Informe um email válido no campo Email para recuperar a senha.");
+      return;
+    }
+    setRecovering(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/login`,
+      });
+      if (error) throw error;
+      setRecoverySent(true);
+    } catch {
+      setRecoveryError(
+        "Não foi possível enviar o email de recuperação agora. Aguarde alguns minutos e tente de novo.",
+      );
+    } finally {
+      setRecovering(false);
     }
   }
 
@@ -169,9 +318,65 @@ function CadastroForm() {
           </Field>
 
           {submitError && (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {submitError}
-            </p>
+            <div
+              role="alert"
+              className="space-y-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm"
+            >
+              <p className="flex items-start gap-2 font-medium text-destructive">
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>{submitError.title}</span>
+              </p>
+              <p className="text-foreground/80">{submitError.message}</p>
+              {submitError.kind === "duplicate" && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    <Button asChild size="sm" variant="outline">
+                      <Link to="/login">
+                        <LogIn className="size-4" /> Entrar
+                      </Link>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleRecoverPassword()}
+                      disabled={recovering}
+                    >
+                      {recovering ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <KeyRound className="size-4" />
+                      )}
+                      Recuperar senha
+                    </Button>
+                  </div>
+                  {recoverySent && (
+                    <p role="status" className="text-sm text-emerald-600">
+                      Enviamos um link de recuperação para {email.trim()}. Verifique sua caixa de
+                      entrada (e a pasta de spam/lixo eletrônico).
+                    </p>
+                  )}
+                  {recoveryError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {recoveryError}
+                    </p>
+                  )}
+                </div>
+              )}
+              {(submitError.kind === "generic" ||
+                submitError.kind === "rate_limit" ||
+                submitError.kind === "disabled") && (
+                <Button asChild size="sm" variant="outline">
+                  <a
+                    href={`https://wa.me/${SUPPORT_WHATSAPP}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <MessageCircle className="size-4" /> Falar com o suporte no WhatsApp
+                  </a>
+                </Button>
+              )}
+            </div>
           )}
 
           <Button type="submit" className="h-11 w-full" disabled={submitting}>
