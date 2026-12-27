@@ -1,5 +1,13 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Bell, Building2, ClipboardCheck, LayoutDashboard, Truck, Users } from "lucide-react";
+import {
+  Bell,
+  Building2,
+  ClipboardCheck,
+  LayoutDashboard,
+  Truck,
+  UserCheck,
+  Users,
+} from "lucide-react";
 
 import {
   Sidebar,
@@ -14,6 +22,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import axonLogo from "@/assets/axon-logo.png";
 
 const navigationItems = [
@@ -27,8 +36,12 @@ const navigationItems = [
 
 export function AppSidebar() {
   const { state } = useSidebar();
+  const { isSuperAdmin } = useWorkspace();
   const collapsed = state === "collapsed";
   const currentPath = useRouterState({ select: (router) => router.location.pathname });
+  const items = isSuperAdmin
+    ? [...navigationItems, { title: "Cadastros Pendentes", url: "/cadastros-pendentes", icon: UserCheck }]
+    : navigationItems;
 
   return (
     <Sidebar collapsible="icon">
@@ -55,7 +68,7 @@ export function AppSidebar() {
           <SidebarGroupLabel>Navegação</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {navigationItems.map((item) => {
+              {items.map((item) => {
                 const active = currentPath === item.url;
                 return (
                   <SidebarMenuItem key={item.title}>

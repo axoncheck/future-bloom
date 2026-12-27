@@ -419,6 +419,64 @@ export type Database = {
         };
         Relationships: [];
       };
+      plans: {
+        Row: {
+          billing_cycle: string;
+          created_at: string;
+          description: string | null;
+          id: string;
+          is_active: boolean;
+          max_machines: number | null;
+          max_operators: number | null;
+          max_users: number | null;
+          name: string;
+          price_cents: number;
+          sort_order: number;
+          trial_days: number;
+          updated_at: string;
+        };
+        Insert: FlexibleInsert<Database["public"]["Tables"]["plans"]["Row"]>;
+        Update: FlexibleInsert<Database["public"]["Tables"]["plans"]["Row"]>;
+        Relationships: [];
+      };
+      subscriptions: {
+        Row: {
+          cancel_at_period_end: boolean;
+          company_id: string | null;
+          created_at: string;
+          current_period_end: string | null;
+          current_period_start: string;
+          id: string;
+          plan_id: string | null;
+          provider: string | null;
+          provider_customer_id: string | null;
+          provider_subscription_id: string | null;
+          status: string;
+          trial_ends_at: string | null;
+          updated_at: string;
+        };
+        Insert: FlexibleInsert<Database["public"]["Tables"]["subscriptions"]["Row"]>;
+        Update: FlexibleInsert<Database["public"]["Tables"]["subscriptions"]["Row"]>;
+        Relationships: [];
+      };
+      signup_requests: {
+        Row: {
+          auth_user_id: string;
+          company_id: string | null;
+          company_name: string;
+          created_at: string;
+          email: string;
+          id: string;
+          name: string;
+          phone: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          status: string;
+        };
+        Insert: FlexibleInsert<Database["public"]["Tables"]["signup_requests"]["Row"]>;
+        Update: FlexibleInsert<Database["public"]["Tables"]["signup_requests"]["Row"]>;
+        Relationships: [];
+      };
       users: {
         Row: {
           avatar_url: string | null;
@@ -472,6 +530,23 @@ export type Database = {
       get_dashboard_stats: {
         Args: { p_company_id: string };
         Returns: DashboardStats;
+      };
+      approve_signup_request: {
+        Args: { p_request_id: string };
+        Returns: string;
+      };
+      reject_signup_request: {
+        Args: { p_request_id: string };
+        Returns: boolean;
+      };
+      activate_plan: {
+        Args: {
+          p_company_id: string;
+          p_expires_at?: string | null;
+          p_period: string;
+          p_plan: string;
+        };
+        Returns: string;
       };
     };
     Enums: {

@@ -32,7 +32,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import type { Database } from "@/integrations/supabase/types";
+import { fetchCompanySubscription, type CompanySubscription } from "@/lib/subscriptions";
 import { supabase } from "@/lib/supabase";
 
 type Company = Database["public"]["Tables"]["companies"]["Row"];
@@ -54,12 +56,12 @@ const PLAN_META: Record<PlanType, { label: string; price: string; badge: string 
   },
   basic: {
     label: "Basic",
-    price: "R$ 199/mês",
+    price: "R$ 199/mês ou R$ 1.990/ano",
     badge: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
   },
   pro: {
     label: "Pro",
-    price: "R$ 499/mês",
+    price: "R$ 499/mês ou R$ 4.990/ano",
     badge: "bg-purple-500/15 text-purple-700 dark:text-purple-400",
   },
   enterprise: {
@@ -103,6 +105,7 @@ export const Route = createFileRoute("/_authenticated/empresas/$id/configuracoes
 function CompanySettingsPage() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
+  const { isSuperAdmin } = useWorkspace();
 
   const [company, setCompany] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
@@ -118,7 +121,9 @@ function CompanySettingsPage() {
   const [deactivateOpen, setDeactivateOpen] = useState(false);
 
   const [planDialogOpen, setPlanDialogOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<PlanType>("trial");
+  const [selectedPlan, setSelectedPlan] = useState<PlanType>("basic");
+  const [selectedPeriod, setSelectedPeriod] = useState<"monthly" | "annual">("monthly");
+  const [subscription, setSubscription] = useState<CompanySubscription | null>(null);
   const [confirmPlanOpen, setConfirmPlanOpen] = useState(false);
   const [changingPlan, setChangingPlan] = useState(false);
 
@@ -137,7 +142,13 @@ function CompanySettingsPage() {
       } else {
         setCompany(data);
         setSettings(parseSettings(data.settings));
-        setSelectedPlan(data.plan_type as PlanType);
+        const loadedPlan = data.plan_type as PlanType;
+        setSelectedPlan(loadedPlan === "trial" ? "basic" : loadedPlan);
+        try {
+          setSubscription(await fetchCompanySubscription(id));
+        } catch {
+          setSubscription(null);
+        }
       }
       setLoading(false);
     })();
@@ -215,19 +226,26 @@ function CompanySettingsPage() {
 
   async function confirmChangePlan() {
     setChangingPlan(true);
-    const { error } = await supabase
-      .from("companies")
-      .update({ plan_type: selectedPlan })
-      .eq("id", id);
+    const { error } = await supabase.rpc("activate_plan", {
+      p_company_id: id,
+      p_plan: selectedPlan,
+      p_period: selectedPeriod,
+      p_expires_at: null,
+    });
     setChangingPlan(false);
     setConfirmPlanOpen(false);
     setPlanDialogOpen(false);
     if (error) {
-      toast.error("Não foi possível alterar o plano.", { description: error.message });
+      toast.error("Não foi possível ativar o plano.", { description: error.message });
       return;
     }
-    toast.success("Plano alterado.");
+    toast.success("Plano ativado manualmente.");
     await refreshCompany();
+    try {
+      setSubscription(await fetchCompanySubscription(id));
+    } catch {
+      setSubscription(null);
+    }
   }
 
   function toggleHour(hour: string, checked: boolean) {
@@ -312,7 +330,7 @@ function CompanySettingsPage() {
           </div>
           <Switch
             checked={company.is_active}
-            disabled={togglingActive}
+            disabled={togglingActive || !isSuperAdmin}
             onCheckedChange={handleToggleActive}
           />
         </div>
@@ -421,8 +439,22 @@ function CompanySettingsPage() {
                 {planMeta.label}
               </span>
               <p className="text-sm font-medium text-foreground">{planMeta.price}</p>
+              {subscription && (
+                <p className="text-xs text-muted-foreground">
+                  Assinatura: {subscription.subscription.status}
+                  {subscription.subscription.current_period_end
+                    ? ` · vence em ${new Date(
+                        subscription.subscription.current_period_end,
+                      ).toLocaleDateString("pt-BR")}`
+                    : ""}
+                  {subscription.plan?.max_machines != null
+                    ? ` · limite de ${subscription.plan.max_machines} máquinas`
+                    : " · máquinas sem limite"}
+                </p>
+              )}
             </div>
           )}
+          {isSuperAdmin ? (
           <Dialog open={planDialogOpen} onOpenChange={setPlanDialogOpen}>
             <DialogTrigger asChild>
               <Button variant="outline">Alterar Plano</Button>
@@ -435,7 +467,9 @@ function CompanySettingsPage() {
                 </DialogDescription>
               </DialogHeader>
               <div className="grid gap-3 py-2">
-                {(Object.keys(PLAN_META) as PlanType[]).map((plan) => {
+                {(Object.keys(PLAN_META) as PlanType[])
+                  .filter((plan) => plan !== "trial")
+                  .map((plan) => {
                   const meta = PLAN_META[plan];
                   const active = selectedPlan === plan;
                   return (
@@ -460,29 +494,49 @@ function CompanySettingsPage() {
                   );
                 })}
               </div>
+              <div className="space-y-2">
+                <Label>Período</Label>
+                <Select
+                  value={selectedPeriod}
+                  onValueChange={(value) => setSelectedPeriod(value as "monthly" | "annual")}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="monthly">Mensal</SelectItem>
+                    <SelectItem value="annual">Anual</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Ativação manual, sem cobrança automática. O vencimento é gravado na assinatura.
+                </p>
+              </div>
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setPlanDialogOpen(false)}>
                   Cancelar
                 </Button>
-                <Button
-                  onClick={() => setConfirmPlanOpen(true)}
-                  disabled={selectedPlan === currentPlan}
-                >
-                  Continuar
-                </Button>
+                <Button onClick={() => setConfirmPlanOpen(true)}>Continuar</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Alteração de plano restrita ao administrador do sistema.
+            </p>
+          )}
         </div>
       </section>
 
       <AlertDialog open={confirmPlanOpen} onOpenChange={setConfirmPlanOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar alteração de plano?</AlertDialogTitle>
+            <AlertDialogTitle>Confirmar ativação de plano?</AlertDialogTitle>
             <AlertDialogDescription>
-              O plano de <strong>{company.name}</strong> será alterado para{" "}
-              <strong>{PLAN_META[selectedPlan].label}</strong> ({PLAN_META[selectedPlan].price}).
+              O plano de <strong>{company.name}</strong> será ativado como{" "}
+              <strong>{PLAN_META[selectedPlan].label}</strong> (
+              {selectedPeriod === "annual" ? "anual" : "mensal"} ·{" "}
+              {PLAN_META[selectedPlan].price}), com vencimento calculado a partir de hoje.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
