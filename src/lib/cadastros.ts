@@ -3,12 +3,16 @@ import { supabase } from "@/lib/supabase";
 
 export type SignupRequestRow = Database["public"]["Tables"]["signup_requests"]["Row"];
 
-/** Pending signups feed. Readable only by super_admin (RLS policy on signup_requests). */
+/**
+ * Pending signups feed with Auth-confirmed email only (unconfirmed signups stay
+ * hidden until they confirm). Readable only by super_admin (RLS on signup_requests).
+ */
 export async function fetchPendingSignupRequests(): Promise<SignupRequestRow[]> {
   const { data, error } = await supabase
     .from("signup_requests")
     .select("*")
     .eq("status", "pending")
+    .not("email_confirmed_at", "is", null)
     .order("created_at", { ascending: true });
   if (error) throw error;
   return (data ?? []) as SignupRequestRow[];
