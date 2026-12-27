@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
-import axonLogo from "@/assets/axon-logo.png.asset.json";
+import axonLogo from "@/assets/axon-logo.png";
 
 export const Route = createFileRoute("/login")({
   ssr: false,
@@ -57,7 +57,7 @@ function LoginPage() {
       <section className="w-full max-w-md rounded-lg border bg-card p-8 shadow-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           <img
-            src={axonLogo.url}
+            src={axonLogo}
             alt="Axon"
             className="mb-4 size-16 rounded-xl object-contain shadow-sm"
           />

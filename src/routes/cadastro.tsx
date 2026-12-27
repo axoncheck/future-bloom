@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/lib/supabase";
 import { maskPhone, unmask } from "@/lib/masks";
-import axonLogo from "@/assets/axon-logo.png.asset.json";
+import axonLogo from "@/assets/axon-logo.png";
 
 export const Route = createFileRoute("/cadastro")({
   ssr: false,
@@ -95,7 +95,7 @@ function CadastroPage() {
       <section className="w-full max-w-lg rounded-lg border bg-card p-8 shadow-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           <img
-            src={axonLogo.url}
+            src={axonLogo}
             alt="Axon"
             className="mb-4 size-16 rounded-xl object-contain shadow-sm"
           />
