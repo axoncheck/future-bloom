@@ -37,12 +37,19 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import type { Database } from "@/integrations/supabase/types";
 import { fetchCompanySubscription, type CompanySubscription } from "@/lib/subscriptions";
 import { supabase } from "@/lib/supabase";
+import {
+  maskOwnerWhatsappInput,
+  normalizeBrazilianWhatsapp,
+  normalizeReportTimeInput,
+  ownerWhatsappToInput,
+} from "@/lib/whatsapp";
 
 type Company = Database["public"]["Tables"]["companies"]["Row"];
 type PlanType = "trial" | "basic" | "pro" | "enterprise";
 
 const TIMEZONES = [
   { value: "America/Sao_Paulo", label: "Brasília (America/Sao_Paulo)" },
+  { value: "America/Cuiaba", label: "Cuiabá (America/Cuiaba)" },
   { value: "America/Manaus", label: "Manaus (America/Manaus)" },
   { value: "America/Fortaleza", label: "Fortaleza (America/Fortaleza)" },
 ] as const;
@@ -78,11 +85,15 @@ type Settings = {
   reminder_hours: string[];
 };
 
-function parseSettings(raw: unknown): Settings {
+function parseSettings(raw: unknown, companyTimezone?: string | null): Settings {
   const obj = (raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}) ?? {};
-  const timezone =
-    typeof obj.timezone === "string" && TIMEZONES.some((t) => t.value === obj.timezone)
-      ? (obj.timezone as string)
+  const isValidTimezone = (value: unknown): value is string =>
+    typeof value === "string" && TIMEZONES.some((t) => t.value === value);
+  // companies.timezone é a fonte usada pelo backend; settings.timezone fica como fallback legado.
+  const timezone = isValidTimezone(companyTimezone)
+    ? companyTimezone
+    : isValidTimezone(obj.timezone)
+      ? obj.timezone
       : "America/Sao_Paulo";
   const auto_reminder_enabled = Boolean(obj.auto_reminder_enabled);
   const reminder_hours = Array.isArray(obj.reminder_hours)
@@ -106,7 +117,9 @@ export const Route = createFileRoute("/_authenticated/empresas/$id/configuracoes
 function CompanySettingsPage() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
-  const { isSuperAdmin } = useWorkspace();
+  const { isSuperAdmin, profile } = useWorkspace();
+  const canEditOwnerWhatsapp =
+    isSuperAdmin || (profile.role === "admin" && profile.company_id === id && profile.is_active);
 
   const [company, setCompany] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
@@ -117,6 +130,10 @@ function CompanySettingsPage() {
     auto_reminder_enabled: false,
     reminder_hours: [],
   });
+  const [ownerWhatsapp, setOwnerWhatsapp] = useState("");
+  const [ownerWhatsappError, setOwnerWhatsappError] = useState<string | null>(null);
+  const [dailyReportEnabled, setDailyReportEnabled] = useState(false);
+  const [dailyReportTime, setDailyReportTime] = useState("18:00");
   const [savingSettings, setSavingSettings] = useState(false);
   const [togglingActive, setTogglingActive] = useState(false);
   const [deactivateOpen, setDeactivateOpen] = useState(false);
@@ -146,7 +163,11 @@ function CompanySettingsPage() {
         setNotFound(true);
       } else {
         setCompany(data);
-        setSettings(parseSettings(data.settings));
+        setSettings(parseSettings(data.settings, data.timezone));
+        setOwnerWhatsapp(ownerWhatsappToInput(data.owner_whatsapp));
+        setDailyReportEnabled(Boolean(data.daily_report_enabled) && Boolean(data.owner_whatsapp));
+        setDailyReportTime(normalizeReportTimeInput(data.daily_report_time));
+        setOwnerWhatsappError(null);
         const loadedPlan = data.plan_type as PlanType;
         setSelectedPlan(loadedPlan === "trial" ? "basic" : loadedPlan);
         try {
@@ -226,6 +247,33 @@ function CompanySettingsPage() {
 
   async function handleSaveSettings() {
     if (!company) return;
+
+    let canonicalOwner: string | null = null;
+    const reportTime = normalizeReportTimeInput(dailyReportTime);
+
+    if (canEditOwnerWhatsapp) {
+      const rawOwner = ownerWhatsapp.trim();
+      canonicalOwner = rawOwner ? normalizeBrazilianWhatsapp(rawOwner) : null;
+      if (rawOwner && !canonicalOwner) {
+        setOwnerWhatsappError(
+          "Informe um WhatsApp brasileiro válido com DDD, ex.: (65) 99999-9999.",
+        );
+        toast.error("Verifique o WhatsApp do dono.");
+        return;
+      }
+      if (dailyReportEnabled && !canonicalOwner) {
+        setOwnerWhatsappError("Informe o WhatsApp do dono para ativar o relatório diário.");
+        toast.error("Verifique o WhatsApp do dono.");
+        return;
+      }
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reportTime)) {
+        setOwnerWhatsappError(null);
+        toast.error("Informe um horário válido para o relatório diário.");
+        return;
+      }
+      setOwnerWhatsappError(null);
+    }
+
     setSavingSettings(true);
     const currentSettings =
       company.settings && typeof company.settings === "object"
@@ -237,10 +285,18 @@ function CompanySettingsPage() {
       auto_reminder_enabled: settings.auto_reminder_enabled,
       reminder_hours: settings.auto_reminder_enabled ? settings.reminder_hours : [],
     };
-    const { error } = await supabase
-      .from("companies")
-      .update({ settings: nextSettings })
-      .eq("id", id);
+    const payload: Database["public"]["Tables"]["companies"]["Update"] = {
+      settings: nextSettings,
+      // Fonte única usada pelo backend (ex.: relatório diário e end-shift).
+      timezone: settings.timezone,
+    };
+    if (canEditOwnerWhatsapp) {
+      payload.owner_whatsapp = canonicalOwner;
+      payload.daily_report_enabled = canonicalOwner ? dailyReportEnabled : false;
+      payload.daily_report_time = reportTime;
+    }
+
+    const { error } = await supabase.from("companies").update(payload).eq("id", id);
     setSavingSettings(false);
     if (error) {
       toast.error("Não foi possível salvar.", { description: error.message });
@@ -248,6 +304,13 @@ function CompanySettingsPage() {
     }
     toast.success("Configurações atualizadas.");
     await refreshCompany();
+  }
+
+  function handleOwnerWhatsappChange(raw: string) {
+    const masked = maskOwnerWhatsappInput(raw);
+    setOwnerWhatsapp(masked);
+    if (ownerWhatsappError) setOwnerWhatsappError(null);
+    if (!normalizeBrazilianWhatsapp(masked)) setDailyReportEnabled(false);
   }
 
   async function confirmChangePlan() {
@@ -282,6 +345,8 @@ function CompanySettingsPage() {
         : prev.reminder_hours.filter((h) => h !== hour),
     }));
   }
+
+  const ownerWhatsappValid = Boolean(normalizeBrazilianWhatsapp(ownerWhatsapp));
 
   if (loading) {
     return (
@@ -484,13 +549,97 @@ function CompanySettingsPage() {
             </div>
           )}
 
-          <div className="flex justify-end">
-            <Button onClick={handleSaveSettings} disabled={savingSettings}>
-              {savingSettings ? "Salvando..." : "Salvar Configurações"}
-            </Button>
+        </div>
+      </section>
+
+      {/* Notificações do dono */}
+      <section className="rounded-lg border bg-card p-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Notificações do dono
+        </h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Alertas imediatos quando um checklist gera alerta em uma máquina e resumo diário por
+          empresa.
+        </p>
+        <div className="mt-4 space-y-6">
+          <div className="space-y-2">
+            <Label htmlFor="owner-whatsapp" className="text-xs font-medium">
+              WhatsApp do dono
+            </Label>
+            <Input
+              id="owner-whatsapp"
+              value={ownerWhatsapp}
+              onChange={(e) => handleOwnerWhatsappChange(e.target.value)}
+              placeholder="(65) 99999-9999"
+              inputMode="tel"
+              autoComplete="off"
+              disabled={!canEditOwnerWhatsapp}
+              aria-invalid={ownerWhatsappError ? true : undefined}
+              aria-describedby={ownerWhatsappError ? "owner-whatsapp-error" : "owner-whatsapp-help"}
+              className="max-w-md"
+            />
+            {ownerWhatsappError ? (
+              <p id="owner-whatsapp-error" className="text-xs text-destructive">
+                {ownerWhatsappError}
+              </p>
+            ) : (
+              <p id="owner-whatsapp-help" className="text-xs text-muted-foreground">
+                Número brasileiro com DDD. Usado nos alertas imediatos e no relatório diário.
+              </p>
+            )}
+            {!canEditOwnerWhatsapp && (
+              <p className="text-xs text-muted-foreground">
+                Somente administrador da empresa ou super administrador pode alterar este campo.
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-foreground">Relatório diário do dono</p>
+              <p className="text-xs text-muted-foreground">
+                Envia um resumo por empresa no fim do expediente: máquinas com checklist feito,
+                máquinas sem checklist e alertas abertos.
+              </p>
+            </div>
+            <Switch
+              checked={dailyReportEnabled}
+              disabled={!canEditOwnerWhatsapp || !ownerWhatsappValid}
+              onCheckedChange={setDailyReportEnabled}
+              aria-label="Relatório diário do dono"
+            />
+          </div>
+
+          {canEditOwnerWhatsapp && !ownerWhatsappValid && (
+            <p className="text-xs text-muted-foreground">
+              Preencha um WhatsApp válido para poder ativar o relatório diário.
+            </p>
+          )}
+
+          <div className="space-y-2">
+            <Label htmlFor="daily-report-time" className="text-xs font-medium">
+              Horário do relatório diário
+            </Label>
+            <Input
+              id="daily-report-time"
+              type="time"
+              value={dailyReportTime}
+              onChange={(e) => setDailyReportTime(e.target.value)}
+              disabled={!canEditOwnerWhatsapp || !dailyReportEnabled}
+              className="max-w-[160px]"
+            />
+            <p className="text-xs text-muted-foreground">
+              Horário local conforme o fuso da empresa (padrão 18:00).
+            </p>
           </div>
         </div>
       </section>
+
+      <div className="flex justify-end">
+        <Button onClick={handleSaveSettings} disabled={savingSettings}>
+          {savingSettings ? "Salvando..." : "Salvar Configurações"}
+        </Button>
+      </div>
 
       {/* Plano */}
       <section className="rounded-lg border bg-card p-6">
