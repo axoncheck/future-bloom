@@ -1,12 +1,16 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, Mail, MessageCircle, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Instagram, Mail, MessageCircle, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import axonLogo from "@/assets/axon-logo.png";
 
-const WHATSAPP_NUMBER = "5565992334119";
-const WHATSAPP_MESSAGE =
-  "Olá, acabei de me cadastrar no AxonCheck e gostaria de liberar meu acesso.";
+// Número configurável em build-time (VITE_SUPPORT_WHATSAPP_NUMBER, só dígitos
+// com DDI); fallback é o número atual de suporte.
+const WHATSAPP_NUMBER =
+  (import.meta.env.VITE_SUPPORT_WHATSAPP_NUMBER as string | undefined)?.replace(/\D/g, "") ||
+  "5565992334119";
+const WHATSAPP_MESSAGE = "Olá, acabei de me cadastrar no AxonCheck e quero ativar minha conta.";
+const INSTAGRAM_URL = "https://www.instagram.com/wender.operador";
 
 export const Route = createFileRoute("/cadastro/aguardando-liberacao")({
   ssr: false,
@@ -90,7 +94,13 @@ function AguardandoLiberacaoPage() {
           <Button asChild className="h-12 w-full bg-emerald-600 text-white hover:bg-emerald-700">
             <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
               <MessageCircle className="size-5" />
-              Falar no WhatsApp para agilizar
+              Falar no WhatsApp
+            </a>
+          </Button>
+          <Button asChild variant="outline" className="h-11 w-full">
+            <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
+              <Instagram className="size-4" />
+              Seguir no Instagram @wender.operador
             </a>
           </Button>
           <Button asChild variant="outline" className="h-11 w-full">
