@@ -1,0 +1,703 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import type { Database } from "@/integrations/supabase/types";
+import { fetchCompanySubscription, type CompanySubscription } from "@/lib/subscriptions";
+import { supabase } from "@/lib/supabase";
+
+type Company = Database["public"]["Tables"]["companies"]["Row"];
+type PlanType = "trial" | "basic" | "pro" | "enterprise";
+
+const TIMEZONES = [
+  { value: "America/Sao_Paulo", label: "Brasília (America/Sao_Paulo)" },
+  { value: "America/Manaus", label: "Manaus (America/Manaus)" },
+  { value: "America/Fortaleza", label: "Fortaleza (America/Fortaleza)" },
+] as const;
+
+const REMINDER_HOURS = ["08:00", "12:00", "16:00"] as const;
+
+const PLAN_META: Record<PlanType, { label: string; price: string; badge: string }> = {
+  trial: {
+    label: "Trial",
+    price: "Grátis por 30 dias",
+    badge: "bg-muted text-muted-foreground",
+  },
+  basic: {
+    label: "Basic",
+    price: "R$ 199/mês ou R$ 1.990/ano",
+    badge: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
+  },
+  pro: {
+    label: "Pro",
+    price: "R$ 499/mês ou R$ 4.990/ano",
+    badge: "bg-purple-500/15 text-purple-700 dark:text-purple-400",
+  },
+  enterprise: {
+    label: "Enterprise",
+    price: "Sob consulta",
+    badge: "bg-amber-500/20 text-amber-800 dark:text-amber-300",
+  },
+};
+
+type Settings = {
+  timezone: string;
+  auto_reminder_enabled: boolean;
+  reminder_hours: string[];
+};
+
+function parseSettings(raw: unknown): Settings {
+  const obj = (raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}) ?? {};
+  const timezone =
+    typeof obj.timezone === "string" && TIMEZONES.some((t) => t.value === obj.timezone)
+      ? (obj.timezone as string)
+      : "America/Sao_Paulo";
+  const auto_reminder_enabled = Boolean(obj.auto_reminder_enabled);
+  const reminder_hours = Array.isArray(obj.reminder_hours)
+    ? (obj.reminder_hours as unknown[]).filter(
+        (h): h is string =>
+          typeof h === "string" && (REMINDER_HOURS as readonly string[]).includes(h),
+      )
+    : [];
+  return { timezone, auto_reminder_enabled, reminder_hours };
+}
+
+export function CompanySettings({ companyId }: { companyId: string }) {
+  const navigate = useNavigate();
+  const { isSuperAdmin } = useWorkspace();
+
+  const [company, setCompany] = useState<Company | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  const [settings, setSettings] = useState<Settings>({
+    timezone: "America/Sao_Paulo",
+    auto_reminder_enabled: false,
+    reminder_hours: [],
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [togglingActive, setTogglingActive] = useState(false);
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deactivateName, setDeactivateName] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteName, setDeleteName] = useState("");
+  const [deletingCompany, setDeletingCompany] = useState(false);
+
+  const [planDialogOpen, setPlanDialogOpen] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<PlanType>("basic");
+  const [selectedPeriod, setSelectedPeriod] = useState<"monthly" | "annual">("monthly");
+  const [subscription, setSubscription] = useState<CompanySubscription | null>(null);
+  const [confirmPlanOpen, setConfirmPlanOpen] = useState(false);
+  const [changingPlan, setChangingPlan] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      setLoading(true);
+      const { data, error } = await supabase
+        .from("companies")
+        .select("*")
+        .eq("id", companyId)
+        .maybeSingle();
+      if (!mounted) return;
+      if (error || !data) {
+        setNotFound(true);
+      } else {
+        setCompany(data);
+        setSettings(parseSettings(data.settings));
+        const loadedPlan = data.plan_type as PlanType;
+        setSelectedPlan(loadedPlan === "trial" ? "basic" : loadedPlan);
+        try {
+          setSubscription(await fetchCompanySubscription(companyId));
+        } catch {
+          setSubscription(null);
+        }
+      }
+      setLoading(false);
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [companyId]);
+
+  const currentPlan = company?.plan_type as PlanType | undefined;
+  const planMeta = useMemo(() => (currentPlan ? PLAN_META[currentPlan] : null), [currentPlan]);
+
+  function goBack() {
+    if (isSuperAdmin) {
+      void navigate({ to: "/empresas" });
+    } else {
+      void navigate({ to: "/dashboard" });
+    }
+  }
+
+  async function refreshCompany() {
+    const { data } = await supabase.from("companies").select("*").eq("id", companyId).maybeSingle();
+    if (data) setCompany(data);
+  }
+
+  async function handleToggleActive(next: boolean) {
+    if (!company) return;
+    if (!isSuperAdmin) {
+      toast.error("Ação restrita ao administrador do sistema.");
+      return;
+    }
+    if (!next) {
+      setDeactivateOpen(true);
+      return;
+    }
+    setTogglingActive(true);
+    const { error } = await supabase.rpc("reactivate_company", { p_company_id: companyId });
+    setTogglingActive(false);
+    if (error) {
+      toast.error("Não foi possível atualizar o status.", { description: error.message });
+      return;
+    }
+    toast.success("Empresa ativada.");
+    await refreshCompany();
+  }
+
+  async function confirmDeactivate() {
+    if (!isSuperAdmin) return;
+    setTogglingActive(true);
+    const { error } = await supabase.rpc("deactivate_company", {
+      p_company_id: companyId,
+      p_confirm_name: deactivateName.trim(),
+    });
+    setTogglingActive(false);
+    setDeactivateOpen(false);
+    setDeactivateName("");
+    if (error) {
+      toast.error("Não foi possível desativar.", { description: error.message });
+      return;
+    }
+    toast.success("Empresa desativada.");
+    await refreshCompany();
+  }
+
+  async function confirmDeleteCompany() {
+    if (!isSuperAdmin) return;
+    setDeletingCompany(true);
+    const { error } = await supabase.rpc("delete_company", {
+      p_company_id: companyId,
+      p_confirm_name: deleteName.trim(),
+    });
+    setDeletingCompany(false);
+    setDeleteOpen(false);
+    setDeleteName("");
+    if (error) {
+      toast.error("Não foi possível excluir a empresa.", { description: error.message });
+      return;
+    }
+    toast.success("Empresa excluída definitivamente.");
+    navigate({ to: "/empresas" });
+  }
+
+  async function handleSaveSettings() {
+    if (!company) return;
+    setSavingSettings(true);
+    const currentSettings =
+      company.settings && typeof company.settings === "object"
+        ? (company.settings as Record<string, unknown>)
+        : {};
+    const nextSettings = {
+      ...currentSettings,
+      timezone: settings.timezone,
+      auto_reminder_enabled: settings.auto_reminder_enabled,
+      reminder_hours: settings.auto_reminder_enabled ? settings.reminder_hours : [],
+    };
+    const { error } = await supabase
+      .from("companies")
+      .update({ settings: nextSettings })
+      .eq("id", companyId);
+    setSavingSettings(false);
+    if (error) {
+      toast.error("Não foi possível salvar.", { description: error.message });
+      return;
+    }
+    toast.success("Configurações atualizadas.");
+    await refreshCompany();
+  }
+
+  async function confirmChangePlan() {
+    if (!isSuperAdmin) {
+      toast.error("Alteração de plano restrita ao administrador do sistema.");
+      return;
+    }
+    setChangingPlan(true);
+    const { error } = await supabase.rpc("activate_plan", {
+      p_company_id: companyId,
+      p_plan: selectedPlan,
+      p_period: selectedPeriod,
+      p_expires_at: null,
+    });
+    setChangingPlan(false);
+    setConfirmPlanOpen(false);
+    setPlanDialogOpen(false);
+    if (error) {
+      toast.error("Não foi possível ativar o plano.", { description: error.message });
+      return;
+    }
+    toast.success("Plano ativado manualmente.");
+    await refreshCompany();
+    try {
+      setSubscription(await fetchCompanySubscription(companyId));
+    } catch {
+      setSubscription(null);
+    }
+  }
+
+  function toggleHour(hour: string, checked: boolean) {
+    setSettings((prev) => ({
+      ...prev,
+      reminder_hours: checked
+        ? Array.from(new Set([...prev.reminder_hours, hour]))
+        : prev.reminder_hours.filter((h) => h !== hour),
+    }));
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-4xl">
+        <p className="text-sm text-muted-foreground">Carregando configurações...</p>
+      </div>
+    );
+  }
+
+  if (notFound || !company) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4">
+        <h1 className="text-2xl font-semibold text-foreground">Empresa não encontrada</h1>
+        <Button variant="outline" onClick={goBack}>
+          {isSuperAdmin ? "Voltar para empresas" : "Voltar ao dashboard"}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">Configurações da empresa</h1>
+          <p className="text-sm text-muted-foreground">{company.name}</p>
+        </div>
+        <div className="flex gap-2">
+          {isSuperAdmin && (
+            <Button asChild variant="outline">
+              <Link to="/empresas/$id/editar" params={{ id: companyId }}>
+                Editar dados
+              </Link>
+            </Button>
+          )}
+          <Button variant="ghost" onClick={goBack}>
+            Voltar
+          </Button>
+        </div>
+      </div>
+
+      {/* Informações */}
+      <section className="rounded-lg border bg-card p-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Informações da empresa
+        </h2>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <ReadOnly label="Nome" value={company.name} />
+          <ReadOnly label="CNPJ" value={company.document ?? "—"} />
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Plano</p>
+            {planMeta && (
+              <span
+                className={`mt-2 inline-flex rounded-md px-2 py-1 text-xs font-medium ${planMeta.badge}`}
+              >
+                {planMeta.label}
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Status */}
+      <section className="rounded-lg border bg-card p-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Status
+        </h2>
+        <div className="mt-4 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              Empresa {company.is_active ? "ativa" : "inativa"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {isSuperAdmin
+                ? "A empresa desativada continua visível na lista, marcada como inativa, e para de aceitar novos checklists."
+                : "A empresa desativada para de aceitar novos checklists e os operadores perdem acesso operacional."}
+            </p>
+          </div>
+          <Switch
+            checked={company.is_active}
+            disabled={togglingActive || !isSuperAdmin}
+            onCheckedChange={handleToggleActive}
+          />
+        </div>
+        {!company.is_active && (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={togglingActive || !isSuperAdmin}
+              onClick={() => void handleToggleActive(true)}
+            >
+              Reativar empresa
+            </Button>
+            {!isSuperAdmin && (
+              <p className="text-xs text-muted-foreground">
+                Reativação restrita ao administrador do sistema.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
+      <AlertDialog
+        open={deactivateOpen}
+        onOpenChange={(open) => {
+          setDeactivateOpen(open);
+          if (!open) setDeactivateName("");
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desativar empresa?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A empresa continuará visível marcada como inativa, novos checklists ficam bloqueados e
+              os operadores perdem acesso operacional. Você pode reativá-la a qualquer momento. Para
+              confirmar, digite o nome da empresa.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="deactivate-company-name">Nome da empresa</Label>
+            <Input
+              id="deactivate-company-name"
+              value={deactivateName}
+              onChange={(event) => setDeactivateName(event.target.value)}
+              placeholder={company.name}
+              autoComplete="off"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={togglingActive}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeactivate}
+              disabled={
+                togglingActive ||
+                deactivateName.trim().toLowerCase() !== company.name.trim().toLowerCase()
+              }
+            >
+              Desativar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Sistema */}
+      <section className="rounded-lg border bg-card p-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Configurações do sistema
+        </h2>
+        <div className="mt-4 space-y-6">
+          <div className="space-y-2">
+            <Label className="text-xs font-medium">Fuso horário</Label>
+            <Select
+              value={settings.timezone}
+              onValueChange={(v) => setSettings((s) => ({ ...s, timezone: v }))}
+            >
+              <SelectTrigger className="max-w-md">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TIMEZONES.map((tz) => (
+                  <SelectItem key={tz.value} value={tz.value}>
+                    {tz.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-foreground">Lembrete automático</p>
+              <p className="text-xs text-muted-foreground">
+                Envia lembretes de checklist nos horários selecionados.
+              </p>
+            </div>
+            <Switch
+              checked={settings.auto_reminder_enabled}
+              onCheckedChange={(v) => setSettings((s) => ({ ...s, auto_reminder_enabled: v }))}
+            />
+          </div>
+
+          {settings.auto_reminder_enabled && (
+            <div className="space-y-2">
+              <Label className="text-xs font-medium">Horários dos lembretes</Label>
+              <div className="flex flex-wrap gap-4">
+                {REMINDER_HOURS.map((hour) => {
+                  const checked = settings.reminder_hours.includes(hour);
+                  return (
+                    <label
+                      key={hour}
+                      className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(v) => toggleHour(hour, Boolean(v))}
+                      />
+                      {hour}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <Button onClick={handleSaveSettings} disabled={savingSettings}>
+              {savingSettings ? "Salvando..." : "Salvar Configurações"}
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {/* Plano */}
+      <section className="rounded-lg border bg-card p-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Plano
+        </h2>
+        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          {planMeta && (
+            <div className="space-y-1">
+              <span
+                className={`inline-flex rounded-md px-2 py-1 text-xs font-medium ${planMeta.badge}`}
+              >
+                {planMeta.label}
+              </span>
+              <p className="text-sm font-medium text-foreground">{planMeta.price}</p>
+              {subscription && (
+                <p className="text-xs text-muted-foreground">
+                  Assinatura: {subscription.subscription.status}
+                  {subscription.subscription.current_period_end
+                    ? ` · vence em ${new Date(
+                        subscription.subscription.current_period_end,
+                      ).toLocaleDateString("pt-BR")}`
+                    : ""}
+                  {subscription.plan?.max_machines != null
+                    ? ` · limite de ${subscription.plan.max_machines} máquinas`
+                    : " · máquinas sem limite"}
+                </p>
+              )}
+            </div>
+          )}
+          {isSuperAdmin ? (
+            <Dialog open={planDialogOpen} onOpenChange={setPlanDialogOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline">Alterar Plano</Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Selecionar plano</DialogTitle>
+                  <DialogDescription>
+                    Escolha o plano ideal para a operação desta empresa.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-3 py-2">
+                  {(Object.keys(PLAN_META) as PlanType[])
+                    .filter((plan) => plan !== "trial")
+                    .map((plan) => {
+                      const meta = PLAN_META[plan];
+                      const active = selectedPlan === plan;
+                      return (
+                        <button
+                          type="button"
+                          key={plan}
+                          onClick={() => setSelectedPlan(plan)}
+                          className={`flex items-center justify-between rounded-lg border p-4 text-left transition ${
+                            active ? "border-primary bg-primary/5" : "hover:bg-accent"
+                          }`}
+                        >
+                          <div>
+                            <p className="font-medium text-foreground">{meta.label}</p>
+                            <p className="text-xs text-muted-foreground">{meta.price}</p>
+                          </div>
+                          <span
+                            className={`rounded-md px-2 py-1 text-xs font-medium ${meta.badge}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+                <div className="space-y-2">
+                  <Label>Período</Label>
+                  <Select
+                    value={selectedPeriod}
+                    onValueChange={(value) => setSelectedPeriod(value as "monthly" | "annual")}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="monthly">Mensal</SelectItem>
+                      <SelectItem value="annual">Anual</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Ativação manual, sem cobrança automática. O vencimento é gravado na assinatura.
+                  </p>
+                </div>
+                <DialogFooter>
+                  <Button variant="ghost" onClick={() => setPlanDialogOpen(false)}>
+                    Cancelar
+                  </Button>
+                  <Button onClick={() => setConfirmPlanOpen(true)}>Continuar</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          ) : (
+            <p className="max-w-sm text-xs text-muted-foreground">
+              O plano é definido pelo administrador do sistema no momento da ativação. Fale com o
+              suporte para solicitar alteração.
+            </p>
+          )}
+        </div>
+      </section>
+
+      {isSuperAdmin && (
+        <AlertDialog open={confirmPlanOpen} onOpenChange={setConfirmPlanOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirmar ativação de plano?</AlertDialogTitle>
+              <AlertDialogDescription>
+                O plano de <strong>{company.name}</strong> será ativado como{" "}
+                <strong>{PLAN_META[selectedPlan].label}</strong> (
+                {selectedPeriod === "annual" ? "anual" : "mensal"} · {PLAN_META[selectedPlan].price}
+                ), com vencimento calculado a partir de hoje.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={changingPlan}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={confirmChangePlan} disabled={changingPlan}>
+                Confirmar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+
+      {isSuperAdmin && (
+        <section className="rounded-lg border border-destructive/40 bg-card p-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-destructive">
+            Zona de risco
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Excluir esta empresa apaga definitivamente máquinas, operadores, mecânicos, checklists e
+            todo o histórico operacional, alertas, assinatura/pagamentos vinculados e os usuários da
+            empresa. Não há como desfazer.
+          </p>
+          <Button
+            type="button"
+            variant="destructive"
+            className="mt-4"
+            onClick={() => setDeleteOpen(true)}
+          >
+            Excluir empresa
+          </Button>
+        </section>
+      )}
+
+      <AlertDialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          setDeleteOpen(open);
+          if (!open) setDeleteName("");
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir empresa definitivamente?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta ação apaga {company.name} e todo o seu histórico: máquinas, operadores,
+              checklists, alertas, registros operacionais, assinatura/pagamentos vinculados e
+              usuários da empresa. Não é possível desfazer. Para confirmar, digite o nome da
+              empresa.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="delete-company-name">Nome da empresa</Label>
+            <Input
+              id="delete-company-name"
+              value={deleteName}
+              onChange={(event) => setDeleteName(event.target.value)}
+              placeholder={company.name}
+              autoComplete="off"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingCompany}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeleteCompany}
+              disabled={
+                deletingCompany ||
+                deleteName.trim().toLowerCase() !== company.name.trim().toLowerCase()
+              }
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Excluir definitivamente
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function ReadOnly({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1 text-sm font-medium text-foreground">{value}</p>
+    </div>
+  );
+}

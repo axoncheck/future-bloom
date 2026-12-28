@@ -1,6 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Outlet, createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  Navigate,
+  Outlet,
+  createFileRoute,
+  Link,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { AlertTriangle, Building2, Plus, RefreshCw, Search, X } from "lucide-react";
 
 import { Panel, PanelEmpty } from "@/components/dashboard/panel";
@@ -183,9 +190,14 @@ function CompaniesLayout() {
   const isCompaniesList = useRouterState({
     select: (state) => state.matches[state.matches.length - 1]?.routeId === Route.id,
   });
+  const { isSuperAdmin } = useWorkspace();
 
   if (!isCompaniesList) {
     return <Outlet />;
+  }
+
+  if (!isSuperAdmin) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return <CompaniesPage />;

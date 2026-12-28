@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Navigate, createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import {
@@ -19,6 +19,7 @@ import {
   emptyCompany,
   type CompanyFormValues,
 } from "@/components/empresas/company-form";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/lib/supabase";
 
@@ -31,8 +32,19 @@ export const Route = createFileRoute("/_authenticated/empresas/$id/editar")({
       { name: "description", content: "Edição de empresa cadastrada no AxonCheck." },
     ],
   }),
-  component: EditCompanyPage,
+  component: EditCompanyRoutePage,
 });
+
+function EditCompanyRoutePage() {
+  const { id } = Route.useParams();
+  const { isSuperAdmin, profile } = useWorkspace();
+
+  if (!isSuperAdmin) {
+    return <Navigate to={profile.company_id === id ? "/configuracoes" : "/dashboard"} replace />;
+  }
+
+  return <EditCompanyPage id={id} />;
+}
 
 function toFormValues(row: Company): CompanyFormValues {
   return {
@@ -52,11 +64,11 @@ function toFormValues(row: Company): CompanyFormValues {
   };
 }
 
-function toPayload(values: CompanyFormValues) {
+function toPayload(values: CompanyFormValues, includePlan: boolean) {
   const trimmed = Object.fromEntries(
     Object.entries(values).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]),
   ) as CompanyFormValues;
-  return {
+  const payload = {
     name: trimmed.name,
     legal_name: trimmed.legal_name,
     document: trimmed.document,
@@ -69,13 +81,17 @@ function toPayload(values: CompanyFormValues) {
     address_city: trimmed.address_city || null,
     address_state: trimmed.address_state || null,
     address_zip: trimmed.address_zip || null,
+  };
+  if (!includePlan) return payload;
+  return {
+    ...payload,
     plan_type: trimmed.plan_type as "trial" | "basic" | "pro" | "enterprise",
   };
 }
 
-function EditCompanyPage() {
-  const { id } = Route.useParams();
+function EditCompanyPage({ id }: { id: string }) {
   const navigate = useNavigate();
+  const { isSuperAdmin } = useWorkspace();
   const [initial, setInitial] = useState<CompanyFormValues | null>(null);
   const [isActive, setIsActive] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
@@ -108,7 +124,10 @@ function EditCompanyPage() {
 
   async function handleSubmit(values: CompanyFormValues) {
     setSubmitting(true);
-    const { error } = await supabase.from("companies").update(toPayload(values)).eq("id", id);
+    const { error } = await supabase
+      .from("companies")
+      .update(toPayload(values, isSuperAdmin))
+      .eq("id", id);
     setSubmitting(false);
     if (error) {
       toast.error("Não foi possível salvar as alterações.", { description: error.message });
@@ -120,10 +139,7 @@ function EditCompanyPage() {
 
   async function handleDeactivate() {
     setDeleting(true);
-    const { error } = await supabase
-      .from("companies")
-      .update({ is_active: false })
-      .eq("id", id);
+    const { error } = await supabase.from("companies").update({ is_active: false }).eq("id", id);
     setDeleting(false);
     if (error) {
       toast.error("Não foi possível desativar a empresa.", { description: error.message });
@@ -170,6 +186,7 @@ function EditCompanyPage() {
       <div className="rounded-lg border bg-card p-6">
         <CompanyForm
           initialValues={initial ?? emptyCompany}
+          showPlan={isSuperAdmin}
           submitLabel="Salvar"
           submitting={submitting}
           onSubmit={handleSubmit}
@@ -186,15 +203,13 @@ function EditCompanyPage() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Desativar empresa?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      A empresa será marcada como inativa e deixará de aparecer nas operações.
-                      Você pode reativá-la depois editando novamente.
+                      A empresa será marcada como inativa e deixará de aparecer nas operações. Você
+                      pode reativá-la depois editando novamente.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleDeactivate}>
-                      Desativar
-                    </AlertDialogAction>
+                    <AlertDialogAction onClick={handleDeactivate}>Desativar</AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
