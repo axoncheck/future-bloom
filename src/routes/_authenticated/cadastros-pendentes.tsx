@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { Check, Clock, Loader2, ShieldAlert, X } from "lucide-react";
+import { Navigate, createFileRoute } from "@tanstack/react-router";
+import { Check, Clock, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -44,19 +44,7 @@ function PendingSignupsPage() {
   });
 
   if (!isSuperAdmin) {
-    return (
-      <div className="mx-auto w-full max-w-3xl">
-        <Panel>
-          <div className="flex flex-col items-center px-6 py-12 text-center">
-            <ShieldAlert className="size-8 text-muted-foreground" />
-            <h1 className="mt-4 text-xl font-semibold">Acesso restrito</h1>
-            <p className="mt-2 max-w-md text-sm text-muted-foreground">
-              A fila de aprovação de cadastros é visível apenas para o administrador do sistema.
-            </p>
-          </div>
-        </Panel>
-      </div>
-    );
+    return <Navigate to="/dashboard" replace />;
   }
 
   async function act(request: SignupRequestRow, action: "approve" | "reject") {
@@ -103,7 +91,9 @@ function PendingSignupsPage() {
       ) : query.isError ? (
         <Panel>
           <div className="px-6 py-10 text-center">
-            <p className="text-sm text-destructive">Não foi possível carregar a fila de aprovação.</p>
+            <p className="text-sm text-destructive">
+              Não foi possível carregar a fila de aprovação.
+            </p>
             <Button
               type="button"
               variant="outline"
@@ -135,7 +125,9 @@ function PendingSignupsPage() {
                     <dd className="break-all">{request.email}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs uppercase tracking-wide text-muted-foreground">Telefone</dt>
+                    <dt className="text-xs uppercase tracking-wide text-muted-foreground">
+                      Telefone
+                    </dt>
                     <dd>{request.phone ?? "—"}</dd>
                   </div>
                   <div>

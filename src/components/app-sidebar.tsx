@@ -4,6 +4,7 @@ import {
   Building2,
   ClipboardCheck,
   LayoutDashboard,
+  Settings,
   Truck,
   UserCheck,
   Users,
@@ -25,13 +26,23 @@ import {
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import axonLogo from "@/assets/axon-logo.png";
 
-const navigationItems = [
+const superAdminItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
   { title: "Empresas", url: "/empresas", icon: Building2 },
   { title: "Operadores", url: "/operadores", icon: Users },
   { title: "Máquinas", url: "/maquinas", icon: Truck },
   { title: "Checklists", url: "/checklists", icon: ClipboardCheck },
   { title: "Alertas", url: "/alertas", icon: Bell },
+  { title: "Cadastros Pendentes", url: "/cadastros-pendentes", icon: UserCheck },
+] as const;
+
+const clientItems = [
+  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+  { title: "Operadores", url: "/operadores", icon: Users },
+  { title: "Máquinas", url: "/maquinas", icon: Truck },
+  { title: "Checklists", url: "/checklists", icon: ClipboardCheck },
+  { title: "Alertas", url: "/alertas", icon: Bell },
+  { title: "Configurações", url: "/configuracoes", icon: Settings },
 ] as const;
 
 export function AppSidebar() {
@@ -39,9 +50,7 @@ export function AppSidebar() {
   const { isSuperAdmin } = useWorkspace();
   const collapsed = state === "collapsed";
   const currentPath = useRouterState({ select: (router) => router.location.pathname });
-  const items = isSuperAdmin
-    ? [...navigationItems, { title: "Cadastros Pendentes", url: "/cadastros-pendentes", icon: UserCheck }]
-    : navigationItems;
+  const items = isSuperAdmin ? superAdminItems : clientItems;
 
   return (
     <Sidebar collapsible="icon">

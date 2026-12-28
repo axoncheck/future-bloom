@@ -88,7 +88,12 @@ export function WorkspaceProvider({
     staleTime: 60_000,
   });
 
-  const companies = useMemo(() => companiesQuery.data ?? [], [companiesQuery.data]);
+  const companies = useMemo(() => {
+    const rows = companiesQuery.data ?? [];
+    // Defense in depth: RLS already limits non-admin users to their own company.
+    if (isSuperAdmin) return rows;
+    return rows.filter((company) => company.id === profile.company_id);
+  }, [companiesQuery.data, isSuperAdmin, profile.company_id]);
 
   const selectedCompanyId = useMemo(() => {
     if (!companiesQuery.data) return null;
