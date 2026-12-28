@@ -20,6 +20,14 @@ ALTER TABLE public.companies
   ADD CONSTRAINT companies_owner_whatsapp_br_check
   CHECK (owner_whatsapp IS NULL OR owner_whatsapp ~ '^55[1-9]{2}9[0-9]{8}$');
 
+-- O relatorio diario so pode ficar ligado quando ha numero do dono preenchido.
+ALTER TABLE public.companies
+  DROP CONSTRAINT IF EXISTS companies_daily_report_requires_owner_check;
+
+ALTER TABLE public.companies
+  ADD CONSTRAINT companies_daily_report_requires_owner_check
+  CHECK (NOT daily_report_enabled OR owner_whatsapp IS NOT NULL);
+
 COMMENT ON COLUMN public.companies.owner_whatsapp IS
   'WhatsApp do dono em formato canonico brasileiro sem +: 55DDD9XXXXXXXX';
 COMMENT ON COLUMN public.companies.daily_report_enabled IS
@@ -39,7 +47,7 @@ BEGIN
       OR NEW.daily_report_enabled IS DISTINCT FROM OLD.daily_report_enabled
       OR NEW.daily_report_time IS DISTINCT FROM OLD.daily_report_time)
      AND auth.uid() IS NOT NULL
-     AND NOT public.sec_current_user_is_super_admin()
+     AND NOT COALESCE(public.sec_current_user_is_super_admin(), false)
      AND NOT EXISTS (
        SELECT 1
        FROM public.users u
@@ -47,7 +55,7 @@ BEGIN
          AND u.company_id = OLD.id
          AND u.role = 'admin'
          AND u.is_active = true
-         AND public.sec_current_user_email_confirmed()
+         AND COALESCE(public.sec_current_user_email_confirmed(), false)
      ) THEN
     RAISE EXCEPTION 'forbidden: owner WhatsApp settings restricted to company admin'
       USING ERRCODE = '42501';
@@ -55,6 +63,8 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.guard_company_owner_notify_fields() FROM PUBLIC;
 
 DROP TRIGGER IF EXISTS guard_company_owner_notify_fields_trg ON public.companies;
 CREATE TRIGGER guard_company_owner_notify_fields_trg
