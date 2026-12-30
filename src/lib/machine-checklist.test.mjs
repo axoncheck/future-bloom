@@ -506,6 +506,65 @@ test("medição em km e fuso inválido usam unidade e fallback corretos", () => 
   assert.equal(view.history[0].workedLabel, "125,5 km");
 });
 
+test("item inativo não aparece como vigente nem entra nas pendências do checklist", () => {
+  const itemsWithInactive = [
+    ...templateItems.map((item) => ({ ...item, is_active: true })),
+    {
+      id: "ci-inactive",
+      template_id: "tpl-company",
+      question: "Item desativado no editor",
+      required: true,
+      order_index: 0,
+      alert_severity: "critical",
+      is_active: false,
+    },
+  ];
+  const view = buildMachineChecklistView({
+    companyId: "comp-1",
+    machineId: "mach-1",
+    categoryId: "cat-1",
+    timezone: "America/Cuiaba",
+    templates,
+    templateItems: itemsWithInactive,
+    operatorNames: operators,
+    logs: [
+      {
+        id: "log-ongoing",
+        machine_id: "mach-1",
+        operator_id: "op-1",
+        log_date: "2026-12-30",
+        status: "in_progress",
+        checklist_mode: "custom",
+        template_id: "tpl-company",
+        start_horimeter: 1421.5,
+        started_at: "2026-12-30T11:35:00Z",
+      },
+    ],
+    logItems: [
+      {
+        id: "li-1",
+        daily_log_id: "log-ongoing",
+        template_item_id: "ci-1",
+        item_name: "Óleo do motor",
+        response_value: "ok",
+        is_within_normal: true,
+        created_at: "2026-12-30T11:40:00Z",
+      },
+    ],
+  });
+
+  assert.equal(view.modeKey, "custom");
+  assert.deepEqual(
+    view.templateItems.map((item) => item.id),
+    ["ci-1", "ci-2", "ci-3", "ci-4"],
+  );
+  assert.ok(!view.templateItems.some((item) => item.question.includes("desativado")));
+  assert.deepEqual(
+    view.ongoing[0].pendingMandatoryItems.map((item) => item.name),
+    ["Filtro de ar", "Pressão dos pneus"],
+  );
+});
+
 test("status livre reconhece ok, atenção, crítico e item fora do normal", () => {
   assert.equal(itemStatusKey("ok"), "ok");
   assert.equal(itemStatusKey("tudo ok", true), "ok");

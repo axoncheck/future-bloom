@@ -320,8 +320,11 @@ export async function fetchMachinesData(companyId: string): Promise<MachinesData
     templateIds.length > 0
       ? checklistDb
           .from<RawChecklistTemplateItem>("checklist_template_items")
-          .select("id, template_id, question, field_type, required, order_index, alert_severity")
+          .select(
+            "id, template_id, question, field_type, required, order_index, alert_severity, is_active",
+          )
           .in("template_id", templateIds)
+          .eq("is_active", true)
           .order("order_index", { ascending: true })
           .order("question", { ascending: true })
           .limit(1000)

@@ -6,7 +6,7 @@ export const CHECKLIST_RECENT_HISTORY_LIMIT = 8;
 export const FREE_MODE_LABEL = "Livre";
 export const CUSTOM_MODE_LABEL = "Personalizado";
 export const CHECKLIST_EDITOR_NOTICE =
-  "Somente leitura nesta etapa. O editor de modelo da empresa entra em uma etapa futura.";
+  "Modelo em modo somente leitura aqui. O editor do modelo fica em Configurações da empresa.";
 
 export type MachineChecklistModeKey = "free" | "custom";
 export type ChecklistItemStatusKey = "ok" | "atencao" | "critico" | "other";
@@ -30,6 +30,7 @@ export type RawChecklistTemplateItem = {
   order_index?: number | null;
   alert_severity?: string | null;
   alert_if?: unknown;
+  is_active?: boolean | null;
 };
 
 export type RawDailyLogItem = {
@@ -569,12 +570,17 @@ export function buildMachineChecklistView({
   const ownTemplates = templates.filter((template) => template.company_id === companyId);
   const ownTemplatesById = new Map(ownTemplates.map((template) => [template.id, template]));
   const currentTemplate = resolveMachineTemplate(companyId, categoryId, ownTemplates);
+  // Item desativado não é vigente: não aparece no modelo atual nem é cobrado
+  // como pendência. O histórico continua usando o snapshot de daily_log_items.
+  const activeTemplateItems = templateItems.filter((item) => item.is_active !== false);
   const currentTemplateItems = currentTemplate
-    ? sortedTemplateItems(templateItems.filter((item) => item.template_id === currentTemplate.id))
+    ? sortedTemplateItems(
+        activeTemplateItems.filter((item) => item.template_id === currentTemplate.id),
+      )
     : [];
 
   const ownTemplateItemsById = new Map<string, RawChecklistTemplateItem>();
-  for (const item of templateItems) {
+  for (const item of activeTemplateItems) {
     if (ownTemplatesById.has(item.template_id)) ownTemplateItemsById.set(item.id, item);
   }
 
@@ -678,7 +684,7 @@ export function buildMachineChecklistView({
         null;
       if (logTemplate) {
         pendingMandatoryItems = sortedTemplateItems(
-          templateItems.filter((item) => item.template_id === logTemplate.id),
+          activeTemplateItems.filter((item) => item.template_id === logTemplate.id),
         )
           .map((item, index) => ({ item, order: index + 1 }))
           .filter(({ item }) => item.required !== false)
