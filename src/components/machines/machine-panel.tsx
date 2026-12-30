@@ -8,6 +8,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ALERT_SEVERITY_META,
   EMPTY_VALUE,
@@ -23,6 +24,7 @@ import {
 import { machineSubtitle, machineTitle, type MachineView } from "@/lib/machines";
 import { cn } from "@/lib/utils";
 
+import { MachineChecklistTab } from "./machine-checklist-tab";
 import { MachineHistory } from "./machine-history";
 import { MaintenanceProgressList } from "./maintenance-progress";
 
@@ -140,162 +142,195 @@ export function MachinePanel({
               </SheetDescription>
             </SheetHeader>
 
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5">
-              <dl className="grid grid-cols-2 gap-3">
-                <SummaryMetric
-                  icon={User}
-                  label="Operador de hoje"
-                  value={view.operatorToday.name ?? EMPTY_VALUE}
-                  hint={view.operatorToday.source ?? "Sem registro hoje"}
-                />
-                <SummaryMetric
-                  icon={Gauge}
-                  label={view.measurement.label}
-                  value={formatMeasurement(view.measurement.value, view.measurement.unit)}
-                  hint={
-                    view.measurement.at
-                      ? `${formatRelativeTime(view.measurement.at)} · ${formatLogDate(view.measurement.at)}`
-                      : EMPTY_VALUE
-                  }
-                />
-                <SummaryMetric
-                  icon={Fuel}
-                  label="Diesel registrado"
-                  value={formatMeasurement(view.diesel.totalLiters, "L")}
-                  hint={
-                    view.diesel.last
-                      ? `Último ${formatLogDate(view.diesel.last.log_date)} · ${formatMeasurement(view.diesel.last.liters, "L")} (${formatCount(view.diesel.count)} ${view.diesel.count === 1 ? "lançamento" : "lançamentos"})`
-                      : "Sem abastecimento"
-                  }
-                />
-                <SummaryMetric
-                  icon={ClipboardList}
-                  label="Último checklist"
-                  value={
-                    view.machine.last_checklist_at
-                      ? formatRelativeTime(view.machine.last_checklist_at)
-                      : EMPTY_VALUE
-                  }
-                  hint={
-                    view.machine.last_checklist_at
-                      ? formatLogDate(view.machine.last_checklist_at)
-                      : "Sem registro"
-                  }
-                />
-              </dl>
+            <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col">
+              <div className="shrink-0 border-b border-border/70 px-5 py-3">
+                <TabsList className="grid h-10 w-full grid-cols-2 bg-muted/60">
+                  <TabsTrigger value="overview" className="gap-1.5">
+                    <Info className="size-3.5" aria-hidden="true" />
+                    Visão geral
+                  </TabsTrigger>
+                  <TabsTrigger value="checklist" className="gap-1.5">
+                    <ClipboardList className="size-3.5" aria-hidden="true" />
+                    Checklist
+                    {view.checklist.ongoing.length > 0 && (
+                      <span className="inline-flex min-w-4 items-center justify-center rounded-full border border-info/25 bg-info/10 px-1 text-[10px] font-semibold leading-4 tabular-nums text-info">
+                        {view.checklist.ongoing.length}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                </TabsList>
+              </div>
 
-              <Section icon={Info} title="Dados da máquina">
-                <dl>
-                  <DetailRow label="Marca" value={textOrEmpty(view.machine.brand)} />
-                  <DetailRow label="Modelo" value={textOrEmpty(view.machine.model)} />
-                  <DetailRow
-                    label="Ano"
-                    value={view.machine.year != null ? String(view.machine.year) : EMPTY_VALUE}
+              <TabsContent
+                value="overview"
+                className="mt-0 min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5"
+              >
+                <dl className="grid grid-cols-2 gap-3">
+                  <SummaryMetric
+                    icon={User}
+                    label="Operador de hoje"
+                    value={view.operatorToday.name ?? EMPTY_VALUE}
+                    hint={view.operatorToday.source ?? "Sem registro hoje"}
                   />
-                  <DetailRow label="Categoria" value={textOrEmpty(view.category?.name)} />
-                  <DetailRow label="Cor" value={textOrEmpty(view.machine.color)} />
-                  <DetailRow label="Nº de série" value={textOrEmpty(view.machine.serial_number)} />
-                  <DetailRow
+                  <SummaryMetric
+                    icon={Gauge}
                     label={view.measurement.label}
                     value={formatMeasurement(view.measurement.value, view.measurement.unit)}
-                  />
-                  <DetailRow
-                    label="Requer horímetro"
-                    value={
-                      view.machine.requires_hour_meter == null
-                        ? EMPTY_VALUE
-                        : view.machine.requires_hour_meter
-                          ? "Sim"
-                          : "Não"
+                    hint={
+                      view.measurement.at
+                        ? `${formatRelativeTime(view.measurement.at)} · ${formatLogDate(view.measurement.at)}`
+                        : EMPTY_VALUE
                     }
                   />
-                  <DetailRow label="Observações" value={textOrEmpty(view.machine.notes)} />
+                  <SummaryMetric
+                    icon={Fuel}
+                    label="Diesel registrado"
+                    value={formatMeasurement(view.diesel.totalLiters, "L")}
+                    hint={
+                      view.diesel.last
+                        ? `Último ${formatLogDate(view.diesel.last.log_date)} · ${formatMeasurement(view.diesel.last.liters, "L")} (${formatCount(view.diesel.count)} ${view.diesel.count === 1 ? "lançamento" : "lançamentos"})`
+                        : "Sem abastecimento"
+                    }
+                  />
+                  <SummaryMetric
+                    icon={ClipboardList}
+                    label="Último checklist"
+                    value={
+                      view.machine.last_checklist_at
+                        ? formatRelativeTime(view.machine.last_checklist_at)
+                        : EMPTY_VALUE
+                    }
+                    hint={
+                      view.machine.last_checklist_at
+                        ? formatLogDate(view.machine.last_checklist_at)
+                        : "Sem registro"
+                    }
+                  />
                 </dl>
-              </Section>
 
-              <Section icon={Wrench} title="Manutenção preventiva">
-                <MaintenanceProgressList plans={view.plans} />
-                <div className="mt-4 border-t border-border/60 pt-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Ordens de serviço abertas
-                  </p>
-                  {openOrdersList && openOrdersList.length > 0 ? (
-                    <ul className="mt-2 space-y-2">
-                      {openOrdersList.slice(0, 3).map((order) => {
-                        const priority = metaFor(ORDER_PRIORITY_META, order.priority);
-                        return (
-                          <li
-                            key={order.id}
-                            className="flex items-start justify-between gap-3 text-sm"
-                          >
-                            <span className="min-w-0 font-medium text-foreground">
-                              {textOrEmpty(order.title)}
-                            </span>
-                            <span className="flex shrink-0 gap-1">
-                              <span className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
-                                {ORDER_STATUS_LABELS[order.status] ?? order.status}
+                <Section icon={Info} title="Dados da máquina">
+                  <dl>
+                    <DetailRow label="Marca" value={textOrEmpty(view.machine.brand)} />
+                    <DetailRow label="Modelo" value={textOrEmpty(view.machine.model)} />
+                    <DetailRow
+                      label="Ano"
+                      value={view.machine.year != null ? String(view.machine.year) : EMPTY_VALUE}
+                    />
+                    <DetailRow label="Categoria" value={textOrEmpty(view.category?.name)} />
+                    <DetailRow label="Cor" value={textOrEmpty(view.machine.color)} />
+                    <DetailRow
+                      label="Nº de série"
+                      value={textOrEmpty(view.machine.serial_number)}
+                    />
+                    <DetailRow
+                      label={view.measurement.label}
+                      value={formatMeasurement(view.measurement.value, view.measurement.unit)}
+                    />
+                    <DetailRow
+                      label="Requer horímetro"
+                      value={
+                        view.machine.requires_hour_meter == null
+                          ? EMPTY_VALUE
+                          : view.machine.requires_hour_meter
+                            ? "Sim"
+                            : "Não"
+                      }
+                    />
+                    <DetailRow label="Observações" value={textOrEmpty(view.machine.notes)} />
+                  </dl>
+                </Section>
+
+                <Section icon={Wrench} title="Manutenção preventiva">
+                  <MaintenanceProgressList plans={view.plans} />
+                  <div className="mt-4 border-t border-border/60 pt-3">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Ordens de serviço abertas
+                    </p>
+                    {openOrdersList && openOrdersList.length > 0 ? (
+                      <ul className="mt-2 space-y-2">
+                        {openOrdersList.slice(0, 3).map((order) => {
+                          const priority = metaFor(ORDER_PRIORITY_META, order.priority);
+                          return (
+                            <li
+                              key={order.id}
+                              className="flex items-start justify-between gap-3 text-sm"
+                            >
+                              <span className="min-w-0 font-medium text-foreground">
+                                {textOrEmpty(order.title)}
                               </span>
+                              <span className="flex shrink-0 gap-1">
+                                <span className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                  {ORDER_STATUS_LABELS[order.status] ?? order.status}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                                    priority.chip,
+                                  )}
+                                >
+                                  {priority.label}
+                                </span>
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="mt-1.5 text-sm text-muted-foreground">Nenhuma OS aberta.</p>
+                    )}
+                  </div>
+                </Section>
+
+                <Section icon={Bell} title="Atenção agora">
+                  {view.alerts.length > 0 ? (
+                    <ul className="space-y-3">
+                      {view.alerts.map((alert) => {
+                        const severity = metaFor(ALERT_SEVERITY_META, alert.severity);
+                        return (
+                          <li key={alert.id} className="space-y-1">
+                            <div className="flex items-start justify-between gap-3">
+                              <p className="min-w-0 text-sm font-medium text-foreground">
+                                {textOrEmpty(alert.title)}
+                              </p>
                               <span
                                 className={cn(
-                                  "rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                                  priority.chip,
+                                  "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                                  severity.chip,
                                 )}
                               >
-                                {priority.label}
+                                {severity.label}
                               </span>
-                            </span>
+                            </div>
+                            {alert.description?.trim() && (
+                              <p className="text-xs leading-relaxed text-muted-foreground">
+                                {alert.description.trim()}
+                              </p>
+                            )}
+                            <p className="text-xs text-muted-foreground">
+                              {formatLogDate(alert.created_at)} ·{" "}
+                              {formatRelativeTime(alert.created_at)}
+                            </p>
                           </li>
                         );
                       })}
                     </ul>
                   ) : (
-                    <p className="mt-1.5 text-sm text-muted-foreground">Nenhuma OS aberta.</p>
+                    <p className="text-sm text-muted-foreground">Nenhum alerta aberto.</p>
                   )}
-                </div>
-              </Section>
+                </Section>
 
-              <Section icon={Bell} title="Atenção agora">
-                {view.alerts.length > 0 ? (
-                  <ul className="space-y-3">
-                    {view.alerts.map((alert) => {
-                      const severity = metaFor(ALERT_SEVERITY_META, alert.severity);
-                      return (
-                        <li key={alert.id} className="space-y-1">
-                          <div className="flex items-start justify-between gap-3">
-                            <p className="min-w-0 text-sm font-medium text-foreground">
-                              {textOrEmpty(alert.title)}
-                            </p>
-                            <span
-                              className={cn(
-                                "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                                severity.chip,
-                              )}
-                            >
-                              {severity.label}
-                            </span>
-                          </div>
-                          {alert.description?.trim() && (
-                            <p className="text-xs leading-relaxed text-muted-foreground">
-                              {alert.description.trim()}
-                            </p>
-                          )}
-                          <p className="text-xs text-muted-foreground">
-                            {formatLogDate(alert.created_at)} ·{" "}
-                            {formatRelativeTime(alert.created_at)}
-                          </p>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Nenhum alerta aberto.</p>
-                )}
-              </Section>
+                <Section icon={History} title="Histórico">
+                  <MachineHistory entries={view.history} />
+                </Section>
+              </TabsContent>
 
-              <Section icon={History} title="Histórico">
-                <MachineHistory entries={view.history} />
-              </Section>
-            </div>
+              <TabsContent
+                value="checklist"
+                className="mt-0 min-h-0 flex-1 overflow-y-auto px-5 py-5"
+              >
+                <MachineChecklistTab checklist={view.checklist} />
+              </TabsContent>
+            </Tabs>
           </>
         ) : (
           <>
