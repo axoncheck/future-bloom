@@ -19,6 +19,7 @@ import {
   type RawMachineChecklistLog,
 } from "@/lib/machine-checklist";
 import { supabase } from "@/lib/supabase";
+import { dateKeyInTimeZone, safeTimeZone } from "@/lib/time";
 
 type MachineRow = Database["public"]["Tables"]["machines"]["Row"];
 type MachineCategoryRow = Database["public"]["Tables"]["machine_categories"]["Row"];
@@ -438,27 +439,22 @@ export type MachineView = {
   fuels: MachineFuelLog[];
   history: MachineHistoryEntry[];
   checklist: MachineChecklistView;
+  timezone: string;
 };
 
 function parseDate(value: unknown): Date | null {
   if (typeof value !== "string" || value.trim() === "") return null;
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value;
   const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function localDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function isTodayLog(log: MachineLog, now: Date): boolean {
-  const today = localDateKey(now);
+function isTodayLog(log: MachineLog, now: Date, timeZone: string): boolean {
+  const tz = safeTimeZone(timeZone);
+  const today = dateKeyInTimeZone(tz, now);
   if (log.log_date === today) return true;
   const created = parseDate(log.created_at);
-  return created !== null && localDateKey(created) === today;
+  return created !== null && dateKeyInTimeZone(tz, created) === today;
 }
 
 export function machineTitle(machine: Pick<MachineListItem, "identifier">): string {
@@ -506,9 +502,10 @@ function resolveTodayOperator(
   logs: MachineLog[],
   operatorNames: Map<string, string>,
   now: Date,
+  timeZone: string,
 ): OperatorToday {
   const todayLog = logs.find((log) => {
-    if (!isTodayLog(log, now)) return false;
+    if (!isTodayLog(log, now, timeZone)) return false;
     if (!log.operator_id) return false;
     return Boolean(operatorNames.get(log.operator_id));
   });
@@ -682,6 +679,7 @@ function groupByMachineId<T extends { machine_id: string | null }>(rows: T[]): M
 }
 
 export function buildMachineViews(data: MachinesData, now: Date = new Date()): MachineView[] {
+  const timeZone = safeTimeZone(data.companyTimezone);
   const categoryById = new Map(data.categories.map((category) => [category.id, category]));
   const operatorNames = new Map<string, string>();
   for (const operator of data.operators) {
@@ -708,7 +706,7 @@ export function buildMachineViews(data: MachinesData, now: Date = new Date()): M
     return {
       machine,
       category,
-      operatorToday: resolveTodayOperator(machine, logs, operatorNames, now),
+      operatorToday: resolveTodayOperator(machine, logs, operatorNames, now, timeZone),
       measurement,
       diesel: summarizeDiesel(fuels),
       plans,
@@ -734,6 +732,7 @@ export function buildMachineViews(data: MachinesData, now: Date = new Date()): M
         operatorNames,
         timezone: data.companyTimezone,
       }),
+      timezone: timeZone,
     };
   });
 }

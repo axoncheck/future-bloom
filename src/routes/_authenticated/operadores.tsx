@@ -1,16 +1,56 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, Building2, RefreshCw, Users } from "lucide-react";
+import { AlertTriangle, Building2, Plus, RefreshCw, Users } from "lucide-react";
+import { toast } from "sonner";
 
 import { CompanySwitcher } from "@/components/company-switcher";
 import { Panel, PanelEmpty } from "@/components/dashboard/panel";
 import { OperatorCard } from "@/components/operators/operator-card";
+import {
+  OperatorFormDialog,
+  type OperatorFormPayload,
+} from "@/components/operators/operator-form-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useCompanyTimezone, useWorkspace } from "@/contexts/WorkspaceContext";
+import { sendOperatorWelcome } from "@/lib/api";
 import { EMPTY_VALUE, formatCount, formatLongDate, formatTime } from "@/lib/dashboard";
-import { buildOperatorViews, fetchOperatorsData, type OperatorView } from "@/lib/operators";
+import {
+  buildOperatorViews,
+  fetchOperatorsData,
+  type OperatorItem,
+  type OperatorView,
+} from "@/lib/operators";
+import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
+
+function operatorWriteError(error: unknown): string {
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? String((error as { message?: unknown }).message ?? "")
+      : String(error ?? "");
+  if (message.toLowerCase().includes("duplicate") || message.includes("unique")) {
+    return "Já existe um operador com este WhatsApp nesta empresa.";
+  }
+  if (
+    message.includes("row-level security") ||
+    message.includes("permission") ||
+    message.includes("42501")
+  ) {
+    return "Sem permissão para alterar operadores desta empresa.";
+  }
+  return "Não foi possível salvar o operador. Tente novamente.";
+}
 
 export const Route = createFileRoute("/_authenticated/operadores")({
   head: () => ({
@@ -120,8 +160,27 @@ function OperatorsSummary({ views }: { views: OperatorView[] }) {
 }
 
 function OperatorsPage() {
-  const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
-    useWorkspace();
+  const timeZone = useCompanyTimezone();
+  const queryClient = useQueryClient();
+  const {
+    profile,
+    isSuperAdmin,
+    selectedCompanyId,
+    selectedCompany,
+    companiesLoading,
+    companiesError,
+    reloadCompanies,
+  } = useWorkspace();
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingOperator, setEditingOperator] = useState<OperatorItem | null>(null);
+  const [savingOperator, setSavingOperator] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<OperatorView | null>(null);
+
+  const canManageCompany =
+    Boolean(selectedCompanyId) &&
+    (isSuperAdmin ||
+      (profile.role === "admin" && profile.company_id === selectedCompanyId && profile.is_active));
 
   const query = useQuery({
     queryKey: ["operators", selectedCompanyId],
@@ -132,7 +191,128 @@ function OperatorsPage() {
     retry: 1,
   });
 
-  const views = useMemo(() => (query.data ? buildOperatorViews(query.data) : []), [query.data]);
+  const views = useMemo(
+    () => (query.data ? buildOperatorViews(query.data, timeZone) : []),
+    [query.data, timeZone],
+  );
+
+  async function refreshOperators() {
+    await queryClient.invalidateQueries({ queryKey: ["operators", selectedCompanyId] });
+    await queryClient.invalidateQueries({ queryKey: ["machines", selectedCompanyId] });
+    await queryClient.invalidateQueries({ queryKey: ["dashboard", selectedCompanyId] });
+  }
+
+  async function handleSaveOperator(payload: OperatorFormPayload) {
+    if (!selectedCompanyId || !canManageCompany) {
+      toast.error("Sem permissão para alterar operadores desta empresa.");
+      return;
+    }
+    setSavingOperator(true);
+    try {
+      let operatorId: string | null = editingOperator?.id ?? null;
+      let created = false;
+      if (editingOperator) {
+        const { error } = await supabase
+          .from("operators")
+          .update({
+            name: payload.name,
+            phone: payload.phone,
+            notes: payload.notes,
+          })
+          .eq("id", editingOperator.id);
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase
+          .from("operators")
+          .insert({
+            company_id: selectedCompanyId,
+            name: payload.name,
+            phone: payload.phone,
+            notes: payload.notes,
+            is_active: true,
+          })
+          .select("id")
+          .single();
+        if (error) throw error;
+        operatorId = data?.id ?? null;
+        created = true;
+      }
+      if (!operatorId) throw new Error("operator id missing");
+
+      const previousAssigned = new Set(
+        editingOperator
+          ? (query.data?.machines ?? [])
+              .filter((machine) => machine.current_operator_id === editingOperator.id)
+              .map((machine) => machine.id)
+          : [],
+      );
+      const selected = new Set(payload.machineIds);
+      const machines = query.data?.machines ?? [];
+      const updates = machines
+        .filter((machine) => selected.has(machine.id) || previousAssigned.has(machine.id))
+        .map((machine) => {
+          const nextOperatorId = selected.has(machine.id) ? operatorId : null;
+          if (machine.current_operator_id === nextOperatorId) return null;
+          return supabase
+            .from("machines")
+            .update({ current_operator_id: nextOperatorId })
+            .eq("id", machine.id);
+        })
+        .filter((request): request is NonNullable<typeof request> => request !== null);
+      for (const result of await Promise.all(updates)) {
+        if (result.error) throw result.error;
+      }
+
+      setFormOpen(false);
+      setEditingOperator(null);
+      toast.success(created ? "Operador cadastrado." : "Operador atualizado.");
+      await refreshOperators();
+
+      if (created) {
+        const welcome = await sendOperatorWelcome(operatorId);
+        if (welcome.ok) {
+          toast.success("Boas-vindas enviadas no WhatsApp.");
+        } else {
+          toast.warning("Operador cadastrado, mas as boas-vindas não foram enviadas.", {
+            description: welcome.message || welcome.reason || "Tente reenviar depois.",
+          });
+        }
+      }
+    } catch (error) {
+      toast.error(operatorWriteError(error));
+    } finally {
+      setSavingOperator(false);
+    }
+  }
+
+  async function handleToggleOperatorActive(view: OperatorView, nextActive: boolean) {
+    if (!selectedCompanyId || !canManageCompany) {
+      toast.error("Sem permissão para alterar operadores desta empresa.");
+      return;
+    }
+    setTogglingId(view.operator.id);
+    try {
+      const { error } = await supabase
+        .from("operators")
+        .update({ is_active: nextActive })
+        .eq("id", view.operator.id);
+      if (error) throw error;
+      if (!nextActive) {
+        const { error: clearError } = await supabase
+          .from("machines")
+          .update({ current_operator_id: null })
+          .eq("company_id", selectedCompanyId)
+          .eq("current_operator_id", view.operator.id);
+        if (clearError) throw clearError;
+      }
+      toast.success(nextActive ? "Operador reativado." : "Operador desativado.");
+      await refreshOperators();
+    } catch (error) {
+      toast.error(operatorWriteError(error));
+    } finally {
+      setTogglingId(null);
+    }
+  }
 
   const companyIsInactive =
     selectedCompany !== null &&
@@ -142,7 +322,7 @@ function OperatorsPage() {
   const waitingForOperators = Boolean(selectedCompanyId) && query.isLoading;
   const isInitialLoading = waitingForWorkspace || waitingForOperators;
   const lastUpdated = query.data
-    ? `Atualizado às ${formatTime(query.data.fetchedAt)}`
+    ? `Atualizado às ${formatTime(query.data.fetchedAt, timeZone)}`
     : EMPTY_VALUE;
 
   return (
@@ -153,7 +333,7 @@ function OperatorsPage() {
             Operadores
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{formatLongDate()}</span>
+            <span>{formatLongDate(timeZone)}</span>
             <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
             <span>
               {waitingForOperators
@@ -170,25 +350,40 @@ function OperatorsPage() {
           </p>
         </div>
 
-        <div className="flex w-full min-w-0 items-end gap-2 sm:w-auto">
-          <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void query.refetch()}
-            disabled={!selectedCompanyId || query.isFetching}
-            aria-label="Atualizar dados dos operadores"
-            className="h-10 w-10 shrink-0 border-border bg-card px-0 sm:w-auto sm:px-3.5"
-          >
-            <RefreshCw
-              className={cn(
-                "size-4",
-                query.isFetching && "animate-spin motion-reduce:animate-none",
-              )}
-              aria-hidden="true"
-            />
-            <span className="hidden sm:inline">Atualizar</span>
-          </Button>
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
+          <div className="flex w-full min-w-0 items-end gap-2 sm:w-auto">
+            <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void query.refetch()}
+              disabled={!selectedCompanyId || query.isFetching}
+              aria-label="Atualizar dados dos operadores"
+              className="h-10 w-10 shrink-0 border-border bg-card px-0 sm:w-auto sm:px-3.5"
+            >
+              <RefreshCw
+                className={cn(
+                  "size-4",
+                  query.isFetching && "animate-spin motion-reduce:animate-none",
+                )}
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline">Atualizar</span>
+            </Button>
+          </div>
+          {canManageCompany && (
+            <Button
+              type="button"
+              className="h-10 w-full sm:w-auto"
+              onClick={() => {
+                setEditingOperator(null);
+                setFormOpen(true);
+              }}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Novo operador
+            </Button>
+          )}
         </div>
       </header>
 
@@ -237,6 +432,16 @@ function OperatorsPage() {
                   key={view.operator.id}
                   view={view}
                   style={{ animationDelay: `${Math.min(index, 5) * 50}ms` }}
+                  canManage={canManageCompany}
+                  busy={togglingId === view.operator.id}
+                  onEdit={() => {
+                    setEditingOperator(view.operator);
+                    setFormOpen(true);
+                  }}
+                  onToggleActive={(nextActive) => {
+                    if (nextActive) void handleToggleOperatorActive(view, true);
+                    else setConfirmDeactivate(view);
+                  }}
                 />
               ))}
             </div>
@@ -251,6 +456,49 @@ function OperatorsPage() {
           )}
         </div>
       ) : null}
+
+      <OperatorFormDialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditingOperator(null);
+        }}
+        operator={editingOperator}
+        machines={query.data?.machines ?? []}
+        submitting={savingOperator}
+        onSubmit={handleSaveOperator}
+      />
+
+      <AlertDialog
+        open={Boolean(confirmDeactivate)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeactivate(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desativar operador?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDeactivate?.operator.name ?? "O operador"} deixa de poder enviar checklists
+              pelo WhatsApp e as máquinas atribuídas a ele ficam sem operador. Você pode reativá-lo
+              depois.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={Boolean(togglingId)}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={Boolean(togglingId)}
+              onClick={() => {
+                const target = confirmDeactivate;
+                setConfirmDeactivate(null);
+                if (target) void handleToggleOperatorActive(target, false);
+              }}
+            >
+              Desativar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

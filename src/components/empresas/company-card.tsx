@@ -30,6 +30,7 @@ import {
   type CompanyOverview,
 } from "@/lib/companies";
 import { EMPTY_VALUE, formatLogDate } from "@/lib/dashboard";
+import { safeTimeZone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 function Metric({
@@ -98,7 +99,9 @@ export function CompanyCard({
   const inactive = isCompanyInactive(company);
   const planLabel = getPlanLabel(company.plan_type);
   const location = formatCompanyLocation(company);
-  const createdAt = company.created_at ? formatLogDate(company.created_at) : EMPTY_VALUE;
+  const createdAt = company.created_at
+    ? formatLogDate(company.created_at, safeTimeZone(company.timezone))
+    : EMPTY_VALUE;
 
   // CNPJ is hidden by default; invalid/placeholder documents render "—" only.
   const cnpj = getCnpjDisplay(company.document);

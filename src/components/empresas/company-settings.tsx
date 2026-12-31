@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { CompanyChecklistEditor } from "@/components/empresas/company-checklist-editor";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -37,6 +36,8 @@ import { Switch } from "@/components/ui/switch";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import type { Database } from "@/integrations/supabase/types";
 import { canManageChecklistTemplates } from "@/lib/checklist-editor";
+import { formatDateInTimeZone } from "@/lib/dashboard";
+import { maskCNPJ, maskPhone, UF_LIST, unmask } from "@/lib/masks";
 import { fetchCompanySubscription, type CompanySubscription } from "@/lib/subscriptions";
 import { supabase } from "@/lib/supabase";
 import {
@@ -55,8 +56,6 @@ const TIMEZONES = [
   { value: "America/Manaus", label: "Manaus (America/Manaus)" },
   { value: "America/Fortaleza", label: "Fortaleza (America/Fortaleza)" },
 ] as const;
-
-const REMINDER_HOURS = ["08:00", "12:00", "16:00"] as const;
 
 const PLAN_META: Record<PlanType, { label: string; price: string; badge: string }> = {
   trial: {
@@ -83,8 +82,24 @@ const PLAN_META: Record<PlanType, { label: string; price: string; badge: string 
 
 type Settings = {
   timezone: string;
-  auto_reminder_enabled: boolean;
-  reminder_hours: string[];
+};
+
+type CompanyProfileForm = {
+  name: string;
+  document: string;
+  email: string;
+  phone: string;
+  address_city: string;
+  address_state: string;
+};
+
+const EMPTY_COMPANY_FORM: CompanyProfileForm = {
+  name: "",
+  document: "",
+  email: "",
+  phone: "",
+  address_city: "",
+  address_state: "",
 };
 
 function parseSettings(raw: unknown, companyTimezone?: string | null): Settings {
@@ -97,32 +112,38 @@ function parseSettings(raw: unknown, companyTimezone?: string | null): Settings 
     : isValidTimezone(obj.timezone)
       ? obj.timezone
       : "America/Sao_Paulo";
-  const auto_reminder_enabled = Boolean(obj.auto_reminder_enabled);
-  const reminder_hours = Array.isArray(obj.reminder_hours)
-    ? (obj.reminder_hours as unknown[]).filter(
-        (h): h is string =>
-          typeof h === "string" && (REMINDER_HOURS as readonly string[]).includes(h),
-      )
-    : [];
-  return { timezone, auto_reminder_enabled, reminder_hours };
+  return { timezone };
+}
+
+function companyFormFromRow(row: Company): CompanyProfileForm {
+  return {
+    name: row.name ?? "",
+    document: row.document ?? "",
+    email: row.email ?? "",
+    phone: row.phone ?? "",
+    address_city: row.address_city ?? "",
+    address_state: row.address_state ?? "",
+  };
 }
 
 export function CompanySettings({ companyId }: { companyId: string }) {
   const navigate = useNavigate();
-  const { isSuperAdmin, profile } = useWorkspace();
+  const { isSuperAdmin, profile, reloadCompanies } = useWorkspace();
   const canManageChecklist = canManageChecklistTemplates(profile, isSuperAdmin);
-  const canEditOwnerWhatsapp =
+  const canManageCompany =
     isSuperAdmin ||
     (profile.role === "admin" && profile.company_id === companyId && profile.is_active);
+  const canEditOwnerWhatsapp = canManageCompany;
 
   const [company, setCompany] = useState<Company | null>(null);
+  const [companyForm, setCompanyForm] = useState<CompanyProfileForm>(EMPTY_COMPANY_FORM);
+  const [savingCompany, setSavingCompany] = useState(false);
+  const [companyFormError, setCompanyFormError] = useState("");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
   const [settings, setSettings] = useState<Settings>({
     timezone: "America/Sao_Paulo",
-    auto_reminder_enabled: false,
-    reminder_hours: [],
   });
   const [ownerWhatsapp, setOwnerWhatsapp] = useState("");
   const [ownerWhatsappError, setOwnerWhatsappError] = useState<string | null>(null);
@@ -157,6 +178,8 @@ export function CompanySettings({ companyId }: { companyId: string }) {
         setNotFound(true);
       } else {
         setCompany(data);
+        setCompanyForm(companyFormFromRow(data));
+        setCompanyFormError("");
         setSettings(parseSettings(data.settings, data.timezone));
         setOwnerWhatsapp(ownerWhatsappToInput(data.owner_whatsapp));
         setDailyReportEnabled(Boolean(data.daily_report_enabled) && Boolean(data.owner_whatsapp));
@@ -250,8 +273,71 @@ export function CompanySettings({ companyId }: { companyId: string }) {
     navigate({ to: "/empresas" });
   }
 
+  async function handleSaveCompanyProfile() {
+    if (!company || !canManageCompany) {
+      toast.error("Somente administrador da empresa pode alterar estes dados.");
+      return;
+    }
+    setCompanyFormError("");
+    const next = {
+      name: companyForm.name.trim(),
+      document: companyForm.document.trim(),
+      email: companyForm.email.trim().toLowerCase(),
+      phone: companyForm.phone.trim(),
+      address_city: companyForm.address_city.trim(),
+      address_state: companyForm.address_state.trim().toUpperCase(),
+    };
+    if (next.name.length < 2) {
+      setCompanyFormError("Informe o nome da empresa.");
+      return;
+    }
+    const docChanged = next.document !== (company.document ?? "").trim();
+    if (docChanged) {
+      const digits = unmask(next.document);
+      if (digits.length !== 14) {
+        setCompanyFormError("CNPJ deve ter 14 dígitos.");
+        return;
+      }
+      next.document = maskCNPJ(digits);
+    }
+    if (next.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.email)) {
+      setCompanyFormError("Informe um e-mail válido.");
+      return;
+    }
+    if (next.address_state && next.address_state.length !== 2) {
+      setCompanyFormError("UF inválida.");
+      return;
+    }
+    setSavingCompany(true);
+    const { error } = await supabase
+      .from("companies")
+      .update({
+        name: next.name,
+        document: next.document || null,
+        email: next.email || null,
+        phone: next.phone || null,
+        address_city: next.address_city || null,
+        address_state: next.address_state || null,
+      })
+      .eq("id", companyId);
+    setSavingCompany(false);
+    if (error) {
+      toast.error("Não foi possível salvar os dados da empresa.", {
+        description: error.message,
+      });
+      return;
+    }
+    toast.success("Dados da empresa atualizados.");
+    await refreshCompany();
+    reloadCompanies();
+  }
+
   async function handleSaveSettings() {
     if (!company) return;
+    if (!canManageCompany) {
+      toast.error("Somente administrador da empresa pode salvar configurações.");
+      return;
+    }
 
     let canonicalOwner: string | null = null;
     const reportTime = normalizeReportTimeInput(dailyReportTime);
@@ -284,11 +370,14 @@ export function CompanySettings({ companyId }: { companyId: string }) {
       company.settings && typeof company.settings === "object"
         ? (company.settings as Record<string, unknown>)
         : {};
+    const {
+      auto_reminder_enabled: _legacyReminderEnabled,
+      reminder_hours: _legacyReminderHours,
+      ...restSettings
+    } = currentSettings;
     const nextSettings = {
-      ...currentSettings,
+      ...restSettings,
       timezone: settings.timezone,
-      auto_reminder_enabled: settings.auto_reminder_enabled,
-      reminder_hours: settings.auto_reminder_enabled ? settings.reminder_hours : [],
     };
     const payload: Database["public"]["Tables"]["companies"]["Update"] = {
       settings: nextSettings,
@@ -309,6 +398,7 @@ export function CompanySettings({ companyId }: { companyId: string }) {
     }
     toast.success("Configurações atualizadas.");
     await refreshCompany();
+    reloadCompanies();
   }
 
   function handleOwnerWhatsappChange(raw: string) {
@@ -344,15 +434,6 @@ export function CompanySettings({ companyId }: { companyId: string }) {
     } catch {
       setSubscription(null);
     }
-  }
-
-  function toggleHour(hour: string, checked: boolean) {
-    setSettings((prev) => ({
-      ...prev,
-      reminder_hours: checked
-        ? Array.from(new Set([...prev.reminder_hours, hour]))
-        : prev.reminder_hours.filter((h) => h !== hour),
-    }));
   }
 
   const ownerWhatsappValid = Boolean(normalizeBrazilianWhatsapp(ownerWhatsapp));
@@ -402,20 +483,140 @@ export function CompanySettings({ companyId }: { companyId: string }) {
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           Informações da empresa
         </h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
-          <ReadOnly label="Nome" value={company.name} />
-          <ReadOnly label="CNPJ" value={company.document ?? "—"} />
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Plano</p>
-            {planMeta && (
-              <span
-                className={`mt-2 inline-flex rounded-md px-2 py-1 text-xs font-medium ${planMeta.badge}`}
-              >
-                {planMeta.label}
-              </span>
+        {canManageCompany ? (
+          <div className="mt-4 space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="company-profile-name">Nome</Label>
+                <Input
+                  id="company-profile-name"
+                  value={companyForm.name}
+                  onChange={(event) =>
+                    setCompanyForm((prev) => ({ ...prev, name: event.target.value }))
+                  }
+                  disabled={savingCompany}
+                  maxLength={120}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="company-profile-document">CNPJ</Label>
+                <Input
+                  id="company-profile-document"
+                  value={companyForm.document}
+                  onChange={(event) =>
+                    setCompanyForm((prev) => ({
+                      ...prev,
+                      document: maskCNPJ(event.target.value),
+                    }))
+                  }
+                  disabled={savingCompany}
+                  inputMode="numeric"
+                  placeholder="00.000.000/0000-00"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="company-profile-email">E-mail</Label>
+                <Input
+                  id="company-profile-email"
+                  type="email"
+                  value={companyForm.email}
+                  onChange={(event) =>
+                    setCompanyForm((prev) => ({ ...prev, email: event.target.value }))
+                  }
+                  disabled={savingCompany}
+                  maxLength={160}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="company-profile-phone">Telefone</Label>
+                <Input
+                  id="company-profile-phone"
+                  value={companyForm.phone}
+                  onChange={(event) =>
+                    setCompanyForm((prev) => ({
+                      ...prev,
+                      phone: maskPhone(event.target.value),
+                    }))
+                  }
+                  disabled={savingCompany}
+                  inputMode="tel"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="company-profile-city">Cidade</Label>
+                <Input
+                  id="company-profile-city"
+                  value={companyForm.address_city}
+                  onChange={(event) =>
+                    setCompanyForm((prev) => ({ ...prev, address_city: event.target.value }))
+                  }
+                  disabled={savingCompany}
+                  maxLength={80}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>UF</Label>
+                <Select
+                  value={companyForm.address_state || undefined}
+                  onValueChange={(value) =>
+                    setCompanyForm((prev) => ({ ...prev, address_state: value }))
+                  }
+                  disabled={savingCompany}
+                >
+                  <SelectTrigger aria-label="UF da empresa">
+                    <SelectValue placeholder="UF" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {UF_LIST.map((uf) => (
+                      <SelectItem key={uf} value={uf}>
+                        {uf}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            {companyFormError && (
+              <p role="alert" className="text-xs text-destructive">
+                {companyFormError}
+              </p>
             )}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                onClick={() => void handleSaveCompanyProfile()}
+                disabled={savingCompany}
+              >
+                {savingCompany ? "Salvando..." : "Salvar dados da empresa"}
+              </Button>
+              {planMeta && (
+                <span className="text-xs text-muted-foreground">
+                  Plano atual:{" "}
+                  <span
+                    className={`inline-flex rounded-md px-2 py-1 text-xs font-medium ${planMeta.badge}`}
+                  >
+                    {planMeta.label}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <ReadOnly label="Nome" value={company.name} />
+            <ReadOnly label="CNPJ" value={company.document ?? "—"} />
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Plano</p>
+              {planMeta && (
+                <span
+                  className={`mt-2 inline-flex rounded-md px-2 py-1 text-xs font-medium ${planMeta.badge}`}
+                >
+                  {planMeta.label}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Status */}
@@ -511,8 +712,9 @@ export function CompanySettings({ companyId }: { companyId: string }) {
             <Select
               value={settings.timezone}
               onValueChange={(v) => setSettings((s) => ({ ...s, timezone: v }))}
+              disabled={!canManageCompany || savingSettings}
             >
-              <SelectTrigger className="max-w-md">
+              <SelectTrigger className="max-w-md" aria-label="Fuso horário da empresa">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -523,43 +725,10 @@ export function CompanySettings({ companyId }: { companyId: string }) {
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              Usado em todas as telas e nos horários de relatório/checklists.
+            </p>
           </div>
-
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-foreground">Lembrete automático</p>
-              <p className="text-xs text-muted-foreground">
-                Envia lembretes de checklist nos horários selecionados.
-              </p>
-            </div>
-            <Switch
-              checked={settings.auto_reminder_enabled}
-              onCheckedChange={(v) => setSettings((s) => ({ ...s, auto_reminder_enabled: v }))}
-            />
-          </div>
-
-          {settings.auto_reminder_enabled && (
-            <div className="space-y-2">
-              <Label className="text-xs font-medium">Horários dos lembretes</Label>
-              <div className="flex flex-wrap gap-4">
-                {REMINDER_HOURS.map((hour) => {
-                  const checked = settings.reminder_hours.includes(hour);
-                  return (
-                    <label
-                      key={hour}
-                      className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
-                    >
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={(v) => toggleHour(hour, Boolean(v))}
-                      />
-                      {hour}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </section>
 
@@ -646,10 +815,17 @@ export function CompanySettings({ companyId }: { companyId: string }) {
         </div>
       </section>
 
-      <div className="flex justify-end">
-        <Button onClick={handleSaveSettings} disabled={savingSettings}>
-          {savingSettings ? "Salvando..." : "Salvar Configurações"}
-        </Button>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {!canManageCompany && (
+          <p className="text-xs text-muted-foreground">
+            Somente administrador da empresa pode salvar configurações.
+          </p>
+        )}
+        {canManageCompany && (
+          <Button onClick={handleSaveSettings} disabled={savingSettings}>
+            {savingSettings ? "Salvando..." : "Salvar Configurações"}
+          </Button>
+        )}
       </div>
 
       {/* Checklist personalizado — somente admin da empresa ou super_admin */}
@@ -673,9 +849,10 @@ export function CompanySettings({ companyId }: { companyId: string }) {
                 <p className="text-xs text-muted-foreground">
                   Assinatura: {subscription.subscription.status}
                   {subscription.subscription.current_period_end
-                    ? ` · vence em ${new Date(
+                    ? ` · vence em ${formatDateInTimeZone(
                         subscription.subscription.current_period_end,
-                      ).toLocaleDateString("pt-BR")}`
+                        settings.timezone || company.timezone || "America/Sao_Paulo",
+                      )}`
                     : ""}
                   {subscription.plan?.max_machines != null
                     ? ` · limite de ${subscription.plan.max_machines} máquinas`

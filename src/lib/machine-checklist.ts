@@ -1,7 +1,7 @@
 // View model puro da aba Checklist do painel da máquina.
 // Sem imports de runtime para também ser testável via Node (type stripping).
 
-export const DEFAULT_COMPANY_TIMEZONE = "America/Cuiaba";
+export const DEFAULT_COMPANY_TIMEZONE = "America/Sao_Paulo";
 export const CHECKLIST_RECENT_HISTORY_LIMIT = 8;
 export const FREE_MODE_LABEL = "Livre";
 export const CUSTOM_MODE_LABEL = "Personalizado";
@@ -315,7 +315,14 @@ export function formatCompanyDateTime(value: unknown, timezone: string): string 
       .format(date)
       .replace(",", "");
   } catch {
-    return date.toLocaleString("pt-BR");
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone: DEFAULT_COMPANY_TIMEZONE,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(date);
   }
 }
 
@@ -332,7 +339,12 @@ export function formatCompanyDate(value: unknown, timezone: string): string {
       year: "numeric",
     }).format(date);
   } catch {
-    return date.toLocaleDateString("pt-BR");
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone: DEFAULT_COMPANY_TIMEZONE,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(date);
   }
 }
 

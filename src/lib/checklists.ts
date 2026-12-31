@@ -1,7 +1,7 @@
 import type { Database } from "@/integrations/supabase/types";
-import { CHECKLIST_TIMEZONE, dateKeyInTimeZone } from "@/lib/companies";
 import { EMPTY_VALUE, LOG_STATUS_META, formatMeasurement, metaFor } from "@/lib/dashboard";
 import { supabase } from "@/lib/supabase";
+import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
 
 type DailyLogRow = Database["public"]["Tables"]["daily_logs"]["Row"];
 type MachineRow = Database["public"]["Tables"]["machines"]["Row"];
@@ -109,7 +109,7 @@ export async function fetchChecklistsData(companyId: string): Promise<Checklists
 }
 
 /* -------------------------------------------------------------------------- */
-/* Local dates (America/Cuiaba)                                                */
+/* Datas no fuso da empresa                                                    */
 /* -------------------------------------------------------------------------- */
 
 /** Validates a date-only `YYYY-MM-DD` calendar key without applying UTC shifts. */
@@ -137,9 +137,12 @@ function parseChecklistDateKey(value: unknown): string | null {
   return `${match[1]}-${match[2]}-${match[3]}`;
 }
 
-export function formatChecklistReferenceDate(now: Date = new Date()): string {
+export function formatChecklistReferenceDate(
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): string {
   const formatted = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: CHECKLIST_TIMEZONE,
+    timeZone: safeTimeZone(timeZone),
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -147,18 +150,22 @@ export function formatChecklistReferenceDate(now: Date = new Date()): string {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
-export function formatChecklistDate(value: unknown, now: Date = new Date()): string {
+export function formatChecklistDate(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): string {
   const key = parseChecklistDateKey(value);
   if (!key) return EMPTY_VALUE;
+  const tz = safeTimeZone(timeZone);
 
-  // Noon UTC is 08:00 in America/Cuiaba (UTC-4), so the calendar date never
-  // slides to the previous/next day regardless of the browser timezone.
+  // Meio-dia UTC evita trocar o dia-calendário em fusos brasileiros.
   const middayUtc = new Date(`${key}T12:00:00.000Z`);
   if (Number.isNaN(middayUtc.getTime())) return EMPTY_VALUE;
 
-  const sameYear = key.slice(0, 4) === dateKeyInTimeZone(CHECKLIST_TIMEZONE, now).slice(0, 4);
+  const sameYear = key.slice(0, 4) === dateKeyInTimeZone(tz, now).slice(0, 4);
   const options: Intl.DateTimeFormatOptions = {
-    timeZone: CHECKLIST_TIMEZONE,
+    timeZone: tz,
     day: "2-digit",
     month: "2-digit",
   };
@@ -168,13 +175,16 @@ export function formatChecklistDate(value: unknown, now: Date = new Date()): str
   return formatted || EMPTY_VALUE;
 }
 
-export function formatChecklistTime(value: unknown): string {
+export function formatChecklistTime(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+): string {
   if (typeof value !== "string" || value.trim() === "") return EMPTY_VALUE;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return EMPTY_VALUE;
 
   return new Intl.DateTimeFormat("pt-BR", {
-    timeZone: CHECKLIST_TIMEZONE,
+    timeZone: safeTimeZone(timeZone),
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
@@ -191,11 +201,12 @@ function shiftDateKey(key: string, days: number): string {
 
 function periodBounds(
   period: ChecklistPeriodFilter,
+  timeZone: string,
   now: Date,
 ): { from: string; to: string } | null {
   if (period === "all") return null;
 
-  const today = dateKeyInTimeZone(CHECKLIST_TIMEZONE, now);
+  const today = dateKeyInTimeZone(timeZone, now);
   if (period === "month") {
     return { from: `${today.slice(0, 7)}-01`, to: today };
   }
@@ -241,7 +252,11 @@ export function buildChecklistStatusOptions(logs: ChecklistLog[]): ChecklistStat
   ];
 }
 
-export function buildChecklistViews(data: ChecklistsData, now: Date = new Date()): ChecklistView[] {
+export function buildChecklistViews(
+  data: ChecklistsData,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): ChecklistView[] {
   const machinesById = new Map(data.machines.map((machine) => [machine.id, machine]));
   const operatorsById = new Map(data.operators.map((operator) => [operator.id, operator]));
 
@@ -255,7 +270,7 @@ export function buildChecklistViews(data: ChecklistsData, now: Date = new Date()
     return {
       id: log.id,
       dateKey: parseChecklistDateKey(log.log_date),
-      dateLabel: formatChecklistDate(log.log_date, now),
+      dateLabel: formatChecklistDate(log.log_date, timeZone, now),
       statusKey: status || "unknown",
       statusLabel: statusMeta.label || EMPTY_VALUE,
       statusChip: statusMeta.chip,
@@ -272,11 +287,12 @@ export function filterChecklistViews(
   views: ChecklistView[],
   status: string,
   period: ChecklistPeriodFilter,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
   now: Date = new Date(),
 ): ChecklistView[] {
   if (status === "all" && period === "all") return views;
 
-  const bounds = periodBounds(period, now);
+  const bounds = periodBounds(period, timeZone, now);
   return views.filter((view) => {
     if (status !== "all" && view.statusKey !== status) return false;
     if (!bounds) return true;

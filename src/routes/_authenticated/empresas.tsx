@@ -14,7 +14,7 @@ import { Panel, PanelEmpty } from "@/components/dashboard/panel";
 import { CompanyCard } from "@/components/empresas/company-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useCompanyTimezone, useWorkspace } from "@/contexts/WorkspaceContext";
 import {
   fetchCompaniesOverview,
   filterCompaniesByName,
@@ -204,6 +204,7 @@ function CompaniesLayout() {
 }
 
 function CompaniesPage() {
+  const timeZone = useCompanyTimezone();
   const { profile, setSelectedCompanyId } = useWorkspace();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -221,7 +222,7 @@ function CompaniesPage() {
   const searchActive = search.trim() !== "";
 
   const lastUpdated = query.data
-    ? `Atualizado às ${formatTime(query.data.fetchedAt)}`
+    ? `Atualizado às ${formatTime(query.data.fetchedAt, timeZone)}`
     : EMPTY_VALUE;
 
   function handleSelect(companyId: string) {
@@ -241,7 +242,7 @@ function CompaniesPage() {
             Visão Global
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{formatLongDate()}</span>
+            <span>{formatLongDate(timeZone)}</span>
             <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
             <span>
               {query.isLoading ? "Buscando empresas..." : query.data ? lastUpdated : EMPTY_VALUE}

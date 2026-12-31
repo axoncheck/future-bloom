@@ -1,5 +1,20 @@
 import type { ReactNode } from "react";
-import { Bell, ClipboardList, Fuel, Gauge, History, Info, User, Wrench } from "lucide-react";
+import {
+  Bell,
+  ClipboardList,
+  Fuel,
+  Gauge,
+  History,
+  Info,
+  Pencil,
+  Power,
+  PowerOff,
+  User,
+  Wrench,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { DEFAULT_COMPANY_TIMEZONE } from "@/lib/machine-checklist";
 
 import {
   Sheet,
@@ -97,12 +112,23 @@ function textOrEmpty(value: string | null | undefined): string {
 export function MachinePanel({
   view,
   open,
+  canManage = false,
+  busy = false,
+  canReactivate = true,
+  onEdit,
+  onToggleActive,
   onOpenChange,
 }: {
   view: MachineView | null;
   open: boolean;
+  canManage?: boolean;
+  busy?: boolean;
+  canReactivate?: boolean;
+  onEdit?: () => void;
+  onToggleActive?: (nextActive: boolean) => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const timeZone = view?.timezone ?? DEFAULT_COMPANY_TIMEZONE;
   const status = view ? machineStatusFor(view.machine.status) : null;
   const openOrdersList = view?.orders.filter(
     (order) => order.status === "open" || order.status === "in_progress",
@@ -140,6 +166,49 @@ export function MachinePanel({
               <SheetDescription id="machine-panel-description" className="text-sm">
                 {machineSubtitle(view.machine, view.category)}
               </SheetDescription>
+              {canManage && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={onEdit}
+                    disabled={busy}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" />
+                    Editar
+                  </Button>
+                  {view.machine.is_active ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onToggleActive?.(false)}
+                      disabled={busy}
+                    >
+                      <PowerOff className="size-3.5" aria-hidden="true" />
+                      Desativar
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onToggleActive?.(true)}
+                      disabled={busy || !canReactivate}
+                      title={!canReactivate ? "Limite de máquinas do plano atingido" : undefined}
+                    >
+                      <Power className="size-3.5" aria-hidden="true" />
+                      Reativar
+                    </Button>
+                  )}
+                  {!view.machine.is_active && !canReactivate && (
+                    <span className="text-xs text-destructive">
+                      Limite do plano atingido para reativar.
+                    </span>
+                  )}
+                </div>
+              )}
             </SheetHeader>
 
             <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col">
@@ -178,7 +247,7 @@ export function MachinePanel({
                     value={formatMeasurement(view.measurement.value, view.measurement.unit)}
                     hint={
                       view.measurement.at
-                        ? `${formatRelativeTime(view.measurement.at)} · ${formatLogDate(view.measurement.at)}`
+                        ? `${formatRelativeTime(view.measurement.at, timeZone)} · ${formatLogDate(view.measurement.at, timeZone)}`
                         : EMPTY_VALUE
                     }
                   />
@@ -188,7 +257,7 @@ export function MachinePanel({
                     value={formatMeasurement(view.diesel.totalLiters, "L")}
                     hint={
                       view.diesel.last
-                        ? `Último ${formatLogDate(view.diesel.last.log_date)} · ${formatMeasurement(view.diesel.last.liters, "L")} (${formatCount(view.diesel.count)} ${view.diesel.count === 1 ? "lançamento" : "lançamentos"})`
+                        ? `Último ${formatLogDate(view.diesel.last.log_date, timeZone)} · ${formatMeasurement(view.diesel.last.liters, "L")} (${formatCount(view.diesel.count)} ${view.diesel.count === 1 ? "lançamento" : "lançamentos"})`
                         : "Sem abastecimento"
                     }
                   />
@@ -197,12 +266,12 @@ export function MachinePanel({
                     label="Último checklist"
                     value={
                       view.machine.last_checklist_at
-                        ? formatRelativeTime(view.machine.last_checklist_at)
+                        ? formatRelativeTime(view.machine.last_checklist_at, timeZone)
                         : EMPTY_VALUE
                     }
                     hint={
                       view.machine.last_checklist_at
-                        ? formatLogDate(view.machine.last_checklist_at)
+                        ? formatLogDate(view.machine.last_checklist_at, timeZone)
                         : "Sem registro"
                     }
                   />
@@ -307,8 +376,8 @@ export function MachinePanel({
                               </p>
                             )}
                             <p className="text-xs text-muted-foreground">
-                              {formatLogDate(alert.created_at)} ·{" "}
-                              {formatRelativeTime(alert.created_at)}
+                              {formatLogDate(alert.created_at, timeZone)} ·{" "}
+                              {formatRelativeTime(alert.created_at, timeZone)}
                             </p>
                           </li>
                         );
@@ -320,7 +389,7 @@ export function MachinePanel({
                 </Section>
 
                 <Section icon={History} title="Histórico">
-                  <MachineHistory entries={view.history} />
+                  <MachineHistory entries={view.history} timeZone={timeZone} />
                 </Section>
               </TabsContent>
 

@@ -10,7 +10,7 @@ import { Panel } from "@/components/dashboard/panel";
 import { RecentLogs } from "@/components/dashboard/recent-logs";
 import { StatusBand } from "@/components/dashboard/status-band";
 import { Button } from "@/components/ui/button";
-import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useCompanyTimezone, useWorkspace } from "@/contexts/WorkspaceContext";
 import {
   buildMachineLabelMap,
   buildOperatorNameMap,
@@ -167,6 +167,7 @@ function ErrorPanel({
 }
 
 function DashboardPage() {
+  const timeZone = useCompanyTimezone();
   const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
     useWorkspace();
 
@@ -189,7 +190,7 @@ function DashboardPage() {
   const waitingForDashboard = Boolean(selectedCompanyId) && query.isLoading;
   const isInitialLoading = waitingForWorkspace || waitingForDashboard;
 
-  const lastUpdated = data ? `Atualizado às ${formatTime(data.fetchedAt)}` : EMPTY_VALUE;
+  const lastUpdated = data ? `Atualizado às ${formatTime(data.fetchedAt, timeZone)}` : EMPTY_VALUE;
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5">
@@ -199,7 +200,7 @@ function DashboardPage() {
             Painel da operação
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{formatLongDate()}</span>
+            <span>{formatLongDate(timeZone)}</span>
             <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
             <span>
               {waitingForDashboard

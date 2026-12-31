@@ -1,5 +1,6 @@
 import type { DashboardStats, Database } from "@/integrations/supabase/types";
 import { supabase } from "@/lib/supabase";
+import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
 
 type AlertRow = Database["public"]["Tables"]["alerts"]["Row"];
 type DailyLogRow = Database["public"]["Tables"]["daily_logs"]["Row"];
@@ -200,30 +201,41 @@ export function formatMeasurement(value: unknown, unit: string): string {
 function parseDate(value: unknown): Date | null {
   if (typeof value !== "string" || value.trim() === "") return null;
   // Date-only strings (YYYY-MM-DD) are calendar dates, not UTC midnight.
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value;
   const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function formatLogDate(value: unknown): string {
+export function formatLogDate(value: unknown, timeZone: string = DEFAULT_COMPANY_TIMEZONE): string {
   const date = parseDate(value);
   if (!date) return EMPTY_VALUE;
-  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const tz = safeTimeZone(timeZone);
+  const sameYear =
+    dateKeyInTimeZone(tz, date).slice(0, 4) === dateKeyInTimeZone(tz, new Date()).slice(0, 4);
   return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: tz,
     day: "2-digit",
     month: "2-digit",
     ...(sameYear ? {} : { year: "2-digit" as const }),
   }).format(date);
 }
 
-export function formatTime(value: unknown): string {
+export function formatTime(value: unknown, timeZone: string = DEFAULT_COMPANY_TIMEZONE): string {
   const date = parseDate(value);
   if (!date) return EMPTY_VALUE;
-  return new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: safeTimeZone(timeZone),
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 }
 
-export function formatLongDate(date: Date = new Date()): string {
+export function formatLongDate(
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  date: Date = new Date(),
+): string {
   const formatted = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: safeTimeZone(timeZone),
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -231,12 +243,17 @@ export function formatLongDate(date: Date = new Date()): string {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
-export function formatRelativeTime(value: unknown, now: Date = new Date()): string {
+export function formatRelativeTime(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): string {
   const date = parseDate(value);
   if (!date) return EMPTY_VALUE;
+  const tz = safeTimeZone(timeZone);
 
   const diffMs = now.getTime() - date.getTime();
-  if (diffMs < 0) return formatTime(date);
+  if (diffMs < 0) return formatTime(date, tz);
 
   const minutes = Math.floor(diffMs / 60_000);
   if (minutes < 1) return "agora";
@@ -249,14 +266,11 @@ export function formatRelativeTime(value: unknown, now: Date = new Date()): stri
   if (days === 1) return "ontem";
   if (days < 7) return `há ${days} dias`;
 
-  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(date);
-}
-
-function localDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: tz,
+    day: "2-digit",
+    month: "short",
+  }).format(date);
 }
 
 /**
@@ -265,13 +279,18 @@ function localDateKey(date: Date): string {
  * Summing today's in-progress logs keeps the "today" counter aligned with
  * compliance_rate (completed / all logs).
  */
-export function countTodayInProgress(logs: DashboardLog[], now: Date = new Date()): number {
-  const today = localDateKey(now);
+export function countTodayInProgress(
+  logs: DashboardLog[],
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): number {
+  const tz = safeTimeZone(timeZone);
+  const today = dateKeyInTimeZone(tz, now);
   return logs.filter((log) => {
     if (log.status !== "in_progress") return false;
     if (log.log_date === today) return true;
     const created = parseDate(log.created_at);
-    return created !== null && localDateKey(created) === today;
+    return created !== null && dateKeyInTimeZone(tz, created) === today;
   }).length;
 }
 
@@ -294,6 +313,33 @@ function hasRecentLogs(logs: DashboardLog[], now: Date = new Date()): boolean {
     const date = parseDate(log.created_at) ?? parseDate(log.log_date);
     return date !== null && date.getTime() >= cutoff;
   });
+}
+
+export function formatDateTimeInTimeZone(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+): string {
+  const date = parseDate(value);
+  if (!date) return EMPTY_VALUE;
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: safeTimeZone(timeZone),
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(date);
+}
+
+export function formatDateInTimeZone(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+): string {
+  const date = parseDate(value);
+  if (!date) return EMPTY_VALUE;
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: safeTimeZone(timeZone),
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
 }
 
 export function machineDisplayName(

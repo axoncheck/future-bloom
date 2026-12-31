@@ -10,6 +10,7 @@ import {
   toFiniteNumber,
   type DashboardAlert,
 } from "@/lib/dashboard";
+import { useCompanyTimezone } from "@/contexts/WorkspaceContext";
 import { cn } from "@/lib/utils";
 
 import { CountPill, Panel, PanelEmpty, PanelHeader } from "./panel";
@@ -30,6 +31,7 @@ export function AlertsPanel({
   totalOpen: number | null | undefined;
   machineNames: Map<string, string>;
 }) {
+  const timeZone = useCompanyTimezone();
   const openCount = toFiniteNumber(totalOpen);
   const visible = alerts.slice(0, 5);
   const hasAlerts = visible.length > 0;
@@ -84,7 +86,7 @@ export function AlertsPanel({
                         className="size-0.5 rounded-full bg-muted-foreground/50"
                         aria-hidden="true"
                       />
-                      <span>{formatRelativeTime(alert.created_at)}</span>
+                      <span>{formatRelativeTime(alert.created_at, timeZone)}</span>
                     </p>
                   </div>
                   <span

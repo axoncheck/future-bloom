@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { CreditCard, LogOut } from "lucide-react";
+import { CreditCard, LogOut, UserRound } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AppSidebar } from "@/components/app-sidebar";
@@ -43,15 +43,23 @@ export function AppLayout() {
               <SidebarTrigger />
               <img src={axonLogo} alt="Axon" className="size-8 rounded-md object-contain" />
               <div className="hidden sm:block">
-                <p className="text-sm font-semibold tracking-tight text-foreground">Diário de Bordo Digital</p>
+                <p className="text-sm font-semibold tracking-tight text-foreground">
+                  Diário de Bordo Digital
+                </p>
                 <p className="text-xs text-muted-foreground">Controle operacional AxonCheck</p>
               </div>
             </div>
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <div className="hidden min-w-0 text-right sm:block">
                 <p className="truncate text-sm font-medium text-foreground">{userName}</p>
                 <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
               </div>
+              <Button asChild variant="ghost" size="sm" className="px-2">
+                <Link to="/conta" aria-label="Minha conta">
+                  <UserRound className="size-4" />
+                  <span className="hidden md:inline">Minha conta</span>
+                </Link>
+              </Button>
               <Button variant="outline" size="sm" onClick={handleSignOut}>
                 <LogOut className="size-4" />
                 Sair

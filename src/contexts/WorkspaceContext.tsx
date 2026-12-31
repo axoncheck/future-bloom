@@ -11,6 +11,7 @@ import {
 
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/lib/supabase";
+import { safeTimeZone } from "@/lib/time";
 
 type UserRow = Database["public"]["Tables"]["users"]["Row"];
 type CompanyRow = Database["public"]["Tables"]["companies"]["Row"];
@@ -20,7 +21,10 @@ export type WorkspaceProfile = Pick<
   "id" | "name" | "email" | "role" | "company_id" | "is_active"
 >;
 
-export type WorkspaceCompany = Pick<CompanyRow, "id" | "name" | "status" | "is_active">;
+export type WorkspaceCompany = Pick<
+  CompanyRow,
+  "id" | "name" | "status" | "is_active" | "timezone"
+>;
 
 type WorkspaceContextValue = {
   profile: WorkspaceProfile;
@@ -80,7 +84,7 @@ export function WorkspaceProvider({
       // every other role sees only their own active company.
       const { data, error } = await supabase
         .from("companies")
-        .select("id, name, status, is_active")
+        .select("id, name, status, is_active, timezone")
         .order("name", { ascending: true });
       if (error) throw error;
       return (data ?? []) as WorkspaceCompany[];
@@ -162,4 +166,11 @@ export function useWorkspace() {
   const context = useContext(WorkspaceContext);
   if (!context) throw new Error("useWorkspace deve ser usado dentro de WorkspaceProvider.");
   return context;
+}
+
+/** Fuso da empresa selecionada; nunca usa o fuso do navegador. */
+export function useCompanyTimezone(): string {
+  const context = useContext(WorkspaceContext);
+  if (!context) return safeTimeZone(null);
+  return safeTimeZone(context.selectedCompany?.timezone ?? null);
 }

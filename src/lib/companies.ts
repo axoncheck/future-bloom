@@ -2,16 +2,14 @@ import type { Database } from "@/integrations/supabase/types";
 import { EMPTY_VALUE, formatCount, toFiniteNumber } from "@/lib/dashboard";
 import { maskCNPJ, PLAN_OPTIONS, unmask } from "@/lib/masks";
 import { supabase } from "@/lib/supabase";
+import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
 
 type CompanyRow = Database["public"]["Tables"]["companies"]["Row"];
 
 /**
- * "Checklists hoje" is resolved against the local calendar date of the
- * operation (America/Cuiaba), never against UTC. `daily_logs.log_date` is a
- * local calendar date, so it is compared directly with the local date key.
+ * "Checklists hoje" usa o fuso horário da própria empresa; `daily_logs.log_date`
+ * é uma data-calendário local comparada diretamente com a chave local.
  */
-export const CHECKLIST_TIMEZONE = "America/Cuiaba";
-
 export type CompanyOverviewItem = Pick<
   CompanyRow,
   | "id"
@@ -21,6 +19,7 @@ export type CompanyOverviewItem = Pick<
   | "plan_type"
   | "status"
   | "is_active"
+  | "timezone"
   | "created_at"
   | "address_city"
   | "address_state"
@@ -45,25 +44,12 @@ export type CompaniesOverviewData = {
 };
 
 const COMPANY_COLUMNS =
-  "id, name, legal_name, document, plan_type, status, is_active, created_at, address_city, address_state";
+  "id, name, legal_name, document, plan_type, status, is_active, timezone, created_at, address_city, address_state";
 
 function assertNoError(error: { message?: string } | null, context: string) {
   if (error) {
     throw new Error(`${context}: ${error.message ?? "erro desconhecido"}`);
   }
-}
-
-/** Returns the calendar date (YYYY-MM-DD) of `now` in the given IANA timezone. */
-export function dateKeyInTimeZone(timeZone: string, now: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const pick = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${pick("year")}-${pick("month")}-${pick("day")}`;
 }
 
 type CountResponse = { count?: number | null; error?: unknown } | null | undefined;
@@ -128,8 +114,6 @@ async function fetchCompanyCounters(
 export async function fetchCompaniesOverview(
   now: Date = new Date(),
 ): Promise<CompaniesOverviewData> {
-  const referenceDate = dateKeyInTimeZone(CHECKLIST_TIMEZONE, now);
-
   const { data, error } = await supabase
     .from("companies")
     .select(COMPANY_COLUMNS)
@@ -139,13 +123,23 @@ export async function fetchCompaniesOverview(
 
   const rows = (data ?? []) as unknown as CompanyOverviewItem[];
   const companies = await Promise.all(
-    rows.map(async (company) => ({
-      company,
-      counters: await fetchCompanyCounters(company.id, referenceDate),
-    })),
+    rows.map(async (company) => {
+      const referenceDate = dateKeyInTimeZone(
+        safeTimeZone(company.timezone ?? DEFAULT_COMPANY_TIMEZONE),
+        now,
+      );
+      return {
+        company,
+        counters: await fetchCompanyCounters(company.id, referenceDate),
+      };
+    }),
   );
 
-  return { companies, referenceDate, fetchedAt: new Date().toISOString() };
+  return {
+    companies,
+    referenceDate: dateKeyInTimeZone(DEFAULT_COMPANY_TIMEZONE, now),
+    fetchedAt: new Date().toISOString(),
+  };
 }
 
 /* -------------------------------------------------------------------------- */

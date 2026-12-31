@@ -1,14 +1,29 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, Building2, RefreshCw, Truck } from "lucide-react";
+import { AlertTriangle, Building2, Plus, RefreshCw, Truck } from "lucide-react";
+import { toast } from "sonner";
 
 import { CompanySwitcher } from "@/components/company-switcher";
 import { Panel, PanelEmpty } from "@/components/dashboard/panel";
 import { MachineCard } from "@/components/machines/machine-card";
+import {
+  MachineFormDialog,
+  type MachineFormPayload,
+} from "@/components/machines/machine-form-dialog";
 import { MachinePanel } from "@/components/machines/machine-panel";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useCompanyTimezone, useWorkspace } from "@/contexts/WorkspaceContext";
 import {
   EMPTY_VALUE,
   formatCount,
@@ -17,8 +32,36 @@ import {
   machineStatusFor,
   MACHINE_STATUS_META,
 } from "@/lib/dashboard";
-import { buildMachineViews, fetchMachinesData, type MachineView } from "@/lib/machines";
+import {
+  buildMachineViews,
+  fetchMachinesData,
+  type MachineListItem,
+  type MachineView,
+} from "@/lib/machines";
+import { fetchCompanySubscription } from "@/lib/subscriptions";
+import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
+
+function machineWriteError(error: unknown): string {
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? String((error as { message?: unknown }).message ?? "")
+      : String(error ?? "");
+  if (message.includes("machine_limit_exceeded")) {
+    return "Limite de máquinas do plano atingido. Desative outra máquina ou faça upgrade do plano.";
+  }
+  if (
+    message.includes("row-level security") ||
+    message.includes("permission") ||
+    message.includes("42501")
+  ) {
+    return "Sem permissão para alterar máquinas desta empresa.";
+  }
+  if (message.toLowerCase().includes("duplicate")) {
+    return "Já existe uma máquina com este identificador nesta empresa.";
+  }
+  return "Não foi possível salvar a máquina. Tente novamente.";
+}
 
 export const Route = createFileRoute("/_authenticated/maquinas")({
   head: () => ({
@@ -148,9 +191,28 @@ function FleetSummary({ views }: { views: MachineView[] }) {
 }
 
 function MachinesPage() {
-  const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
-    useWorkspace();
+  const timeZone = useCompanyTimezone();
+  const queryClient = useQueryClient();
+  const {
+    profile,
+    isSuperAdmin,
+    selectedCompanyId,
+    selectedCompany,
+    companiesLoading,
+    companiesError,
+    reloadCompanies,
+  } = useWorkspace();
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingMachine, setEditingMachine] = useState<MachineListItem | null>(null);
+  const [savingMachine, setSavingMachine] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<MachineView | null>(null);
+
+  const canManageCompany =
+    Boolean(selectedCompanyId) &&
+    (isSuperAdmin ||
+      (profile.role === "admin" && profile.company_id === selectedCompanyId && profile.is_active));
 
   const query = useQuery({
     queryKey: ["machines", selectedCompanyId],
@@ -161,11 +223,88 @@ function MachinesPage() {
     retry: 1,
   });
 
+  const subscriptionQuery = useQuery({
+    queryKey: ["company-subscription", selectedCompanyId],
+    queryFn: () => fetchCompanySubscription(selectedCompanyId as string),
+    enabled: Boolean(selectedCompanyId),
+    staleTime: 60_000,
+  });
+
   const views = useMemo(() => (query.data ? buildMachineViews(query.data) : []), [query.data]);
   const selectedView = useMemo(
     () => views.find((view) => view.machine.id === selectedMachineId) ?? null,
     [views, selectedMachineId],
   );
+  const activeCount = views.filter((view) => view.machine.is_active).length;
+  const machineLimit = subscriptionQuery.data?.plan?.max_machines ?? null;
+  const atMachineLimit = machineLimit != null && activeCount >= machineLimit;
+
+  async function refreshMachines() {
+    await queryClient.invalidateQueries({ queryKey: ["machines", selectedCompanyId] });
+    await queryClient.invalidateQueries({ queryKey: ["company-subscription", selectedCompanyId] });
+    await queryClient.invalidateQueries({ queryKey: ["workspace-companies"] });
+  }
+
+  async function handleSaveMachine(payload: MachineFormPayload) {
+    if (!selectedCompanyId || !canManageCompany) {
+      toast.error("Sem permissão para alterar máquinas desta empresa.");
+      return;
+    }
+    setSavingMachine(true);
+    try {
+      if (editingMachine) {
+        const { error } = await supabase
+          .from("machines")
+          .update(payload)
+          .eq("id", editingMachine.id);
+        if (error) throw error;
+        toast.success("Máquina atualizada.");
+        setSelectedMachineId(editingMachine.id);
+      } else {
+        const { error } = await supabase.from("machines").insert({
+          ...payload,
+          company_id: selectedCompanyId,
+          is_active: true,
+        });
+        if (error) throw error;
+        toast.success("Máquina cadastrada.");
+      }
+      setFormOpen(false);
+      setEditingMachine(null);
+      await refreshMachines();
+    } catch (error) {
+      toast.error(machineWriteError(error));
+    } finally {
+      setSavingMachine(false);
+    }
+  }
+
+  async function handleToggleMachineActive(view: MachineView, nextActive: boolean) {
+    if (!canManageCompany) {
+      toast.error("Sem permissão para alterar máquinas desta empresa.");
+      return;
+    }
+    if (nextActive && atMachineLimit) {
+      toast.error(
+        `Limite do plano atingido (${machineLimit} máquinas ativas). Desative outra máquina ou faça upgrade.`,
+      );
+      return;
+    }
+    setTogglingId(view.machine.id);
+    try {
+      const { error } = await supabase
+        .from("machines")
+        .update({ is_active: nextActive })
+        .eq("id", view.machine.id);
+      if (error) throw error;
+      toast.success(nextActive ? "Máquina reativada." : "Máquina desativada.");
+      await refreshMachines();
+    } catch (error) {
+      toast.error(machineWriteError(error));
+    } finally {
+      setTogglingId(null);
+    }
+  }
 
   const companyIsInactive =
     selectedCompany !== null &&
@@ -175,7 +314,7 @@ function MachinesPage() {
   const waitingForMachines = Boolean(selectedCompanyId) && query.isLoading;
   const isInitialLoading = waitingForWorkspace || waitingForMachines;
   const lastUpdated = query.data
-    ? `Atualizado às ${formatTime(query.data.fetchedAt)}`
+    ? `Atualizado às ${formatTime(query.data.fetchedAt, timeZone)}`
     : EMPTY_VALUE;
 
   return (
@@ -186,7 +325,7 @@ function MachinesPage() {
             Máquinas
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{formatLongDate()}</span>
+            <span>{formatLongDate(timeZone)}</span>
             <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
             <span>
               {waitingForMachines ? "Buscando máquinas..." : query.data ? lastUpdated : EMPTY_VALUE}
@@ -196,28 +335,64 @@ function MachinesPage() {
                 Empresa inativa
               </span>
             )}
+            {selectedCompanyId && !subscriptionQuery.isLoading && (
+              <span
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-xs font-medium",
+                  atMachineLimit
+                    ? "border-destructive/30 bg-destructive/10 text-destructive"
+                    : "border-border bg-muted/50 text-muted-foreground",
+                )}
+              >
+                {machineLimit != null
+                  ? `${activeCount} de ${machineLimit} máquinas ativas no plano`
+                  : `${activeCount} máquinas ativas · sem limite no plano`}
+                {atMachineLimit ? " · limite atingido" : ""}
+              </span>
+            )}
           </p>
         </div>
 
-        <div className="flex w-full items-end gap-2 sm:w-auto">
-          <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void query.refetch()}
-            disabled={!selectedCompanyId || query.isFetching}
-            aria-label="Atualizar dados das máquinas"
-            className="h-10 w-10 shrink-0 border-border bg-card px-0 sm:w-auto sm:px-3.5"
-          >
-            <RefreshCw
-              className={cn(
-                "size-4",
-                query.isFetching && "animate-spin motion-reduce:animate-none",
-              )}
-              aria-hidden="true"
-            />
-            <span className="hidden sm:inline">Atualizar</span>
-          </Button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
+          <div className="flex w-full items-end gap-2 sm:w-auto">
+            <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void query.refetch()}
+              disabled={!selectedCompanyId || query.isFetching}
+              aria-label="Atualizar dados das máquinas"
+              className="h-10 w-10 shrink-0 border-border bg-card px-0 sm:w-auto sm:px-3.5"
+            >
+              <RefreshCw
+                className={cn(
+                  "size-4",
+                  query.isFetching && "animate-spin motion-reduce:animate-none",
+                )}
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline">Atualizar</span>
+            </Button>
+          </div>
+          {canManageCompany && (
+            <Button
+              type="button"
+              className="h-10 w-full sm:w-auto"
+              disabled={atMachineLimit || subscriptionQuery.isLoading}
+              title={
+                atMachineLimit
+                  ? `Limite do plano atingido (${machineLimit} máquinas ativas)`
+                  : undefined
+              }
+              onClick={() => {
+                setEditingMachine(null);
+                setFormOpen(true);
+              }}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Nova máquina
+            </Button>
+          )}
         </div>
       </header>
 
@@ -285,10 +460,71 @@ function MachinesPage() {
       <MachinePanel
         view={selectedView}
         open={Boolean(selectedView)}
+        canManage={canManageCompany}
+        busy={selectedView ? togglingId === selectedView.machine.id : false}
+        canReactivate={!atMachineLimit}
+        onEdit={() => {
+          if (!selectedView) return;
+          setEditingMachine(selectedView.machine);
+          setSelectedMachineId(null);
+          setFormOpen(true);
+        }}
+        onToggleActive={(nextActive) => {
+          if (!selectedView) return;
+          if (nextActive) {
+            void handleToggleMachineActive(selectedView, true);
+          } else {
+            setConfirmDeactivate(selectedView);
+          }
+        }}
         onOpenChange={(open) => {
           if (!open) setSelectedMachineId(null);
         }}
       />
+
+      <MachineFormDialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditingMachine(null);
+        }}
+        machine={editingMachine}
+        categories={query.data?.categories ?? []}
+        operators={query.data?.operators ?? []}
+        submitting={savingMachine}
+        onSubmit={handleSaveMachine}
+      />
+
+      <AlertDialog
+        open={Boolean(confirmDeactivate)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeactivate(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desativar máquina?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A máquina {confirmDeactivate?.machine.identifier ?? ""} fica inativa e deixa de
+              aceitar novos checklists, mas o histórico é preservado. Você pode reativá-la depois
+              respeitando o limite do plano.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={Boolean(togglingId)}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={Boolean(togglingId)}
+              onClick={() => {
+                const target = confirmDeactivate;
+                setConfirmDeactivate(null);
+                if (target) void handleToggleMachineActive(target, false);
+              }}
+            >
+              Desativar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

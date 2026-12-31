@@ -9,6 +9,7 @@ import {
   toFiniteNumber,
   type DashboardMachine,
 } from "@/lib/dashboard";
+import { useCompanyTimezone } from "@/contexts/WorkspaceContext";
 import { cn } from "@/lib/utils";
 
 import { CountPill, Panel, PanelEmpty, PanelHeader } from "./panel";
@@ -20,6 +21,7 @@ export function MachinesPanel({
   machines: DashboardMachine[];
   totalMachines: number | null | undefined;
 }) {
+  const timeZone = useCompanyTimezone();
   const count = toFiniteNumber(totalMachines);
 
   return (
@@ -69,7 +71,7 @@ export function MachinesPanel({
                       <dt className="text-muted-foreground">Último checklist</dt>
                       <dd className="font-medium text-foreground">
                         {machine.last_checklist_at
-                          ? formatRelativeTime(machine.last_checklist_at)
+                          ? formatRelativeTime(machine.last_checklist_at, timeZone)
                           : EMPTY_VALUE}
                       </dd>
                     </div>

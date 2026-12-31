@@ -8,7 +8,7 @@ import { AlertFilters } from "@/components/alertas/alert-filters";
 import { CompanySwitcher } from "@/components/company-switcher";
 import { Panel, PanelEmpty } from "@/components/dashboard/panel";
 import { Button } from "@/components/ui/button";
-import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useCompanyTimezone, useWorkspace } from "@/contexts/WorkspaceContext";
 import { EMPTY_VALUE, formatCount } from "@/lib/dashboard";
 import {
   buildAlertSeverityOptions,
@@ -141,10 +141,11 @@ function AlertsSummaryStrip({ summary }: { summary: AlertsSummary }) {
 }
 
 function AlertsBoard({ data }: { data: AlertsData }) {
+  const timeZone = useCompanyTimezone();
   const [statusFilter, setStatusFilter] = useState<AlertStatusFilter>("all");
   const [severityFilter, setSeverityFilter] = useState<AlertSeverityFilter>("all");
 
-  const views = useMemo(() => buildAlertViews(data), [data]);
+  const views = useMemo(() => buildAlertViews(data, timeZone), [data, timeZone]);
   const statusOptions = useMemo(() => buildAlertStatusOptions(views), [views]);
   const severityOptions = useMemo(() => buildAlertSeverityOptions(views), [views]);
   const summary = useMemo(() => summarizeAlerts(views), [views]);
@@ -210,6 +211,7 @@ function AlertsBoard({ data }: { data: AlertsData }) {
 }
 
 function AlertasPage() {
+  const timeZone = useCompanyTimezone();
   const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
     useWorkspace();
 
@@ -230,7 +232,7 @@ function AlertasPage() {
   const waitingForAlerts = Boolean(selectedCompanyId) && query.isLoading;
   const isInitialLoading = waitingForWorkspace || waitingForAlerts;
   const lastUpdated = query.data
-    ? `Atualizado às ${formatAlertTime(query.data.fetchedAt)}`
+    ? `Atualizado às ${formatAlertTime(query.data.fetchedAt, timeZone)}`
     : EMPTY_VALUE;
 
   return (
@@ -241,7 +243,7 @@ function AlertasPage() {
             Alertas
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{formatAlertReferenceDate()}</span>
+            <span>{formatAlertReferenceDate(timeZone)}</span>
             <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
             <span>
               {waitingForAlerts ? "Buscando alertas..." : query.data ? lastUpdated : EMPTY_VALUE}
