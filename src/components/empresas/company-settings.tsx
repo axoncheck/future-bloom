@@ -34,8 +34,10 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import type { Database } from "@/integrations/supabase/types";
+import { setCompanySubscription } from "@/lib/api";
 import { formatDateInTimeZone } from "@/lib/dashboard";
 import { maskCNPJ, maskPhone, UF_LIST, unmask } from "@/lib/masks";
+import { machineLimitForPlan, planChangeTarget, type ChangeablePlanType } from "@/lib/plan-limits";
 import { fetchCompanySubscription, type CompanySubscription } from "@/lib/subscriptions";
 import { supabase } from "@/lib/supabase";
 import {
@@ -55,26 +57,33 @@ const TIMEZONES = [
   { value: "America/Fortaleza", label: "Fortaleza (America/Fortaleza)" },
 ] as const;
 
-const PLAN_META: Record<PlanType, { label: string; price: string; badge: string }> = {
+const PLAN_META: Record<
+  PlanType,
+  { label: string; price: string; badge: string; machines: string }
+> = {
   trial: {
     label: "Trial",
     price: "Grátis por 30 dias",
     badge: "bg-muted text-muted-foreground",
+    machines: "Até 5 máquinas",
   },
   basic: {
     label: "Basic",
     price: "R$ 199/mês ou R$ 1.990/ano",
     badge: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
+    machines: "Até 10 máquinas",
   },
   pro: {
     label: "Pro",
     price: "R$ 499/mês ou R$ 4.990/ano",
     badge: "bg-purple-500/15 text-purple-700 dark:text-purple-400",
+    machines: "Até 30 máquinas",
   },
   enterprise: {
     label: "Enterprise",
     price: "Sob consulta",
     badge: "bg-amber-500/20 text-amber-800 dark:text-amber-300",
+    machines: "Máquinas ilimitadas",
   },
 };
 
@@ -158,6 +167,7 @@ export function CompanySettings({ companyId }: { companyId: string }) {
   const [selectedPlan, setSelectedPlan] = useState<PlanType>("basic");
   const [selectedPeriod, setSelectedPeriod] = useState<"monthly" | "annual">("monthly");
   const [subscription, setSubscription] = useState<CompanySubscription | null>(null);
+  const [activeMachinesCount, setActiveMachinesCount] = useState<number | null>(null);
   const [confirmPlanOpen, setConfirmPlanOpen] = useState(false);
   const [changingPlan, setChangingPlan] = useState(false);
 
@@ -189,6 +199,12 @@ export function CompanySettings({ companyId }: { companyId: string }) {
         } catch {
           setSubscription(null);
         }
+        const { count } = await supabase
+          .from("machines")
+          .select("id", { count: "exact", head: true })
+          .eq("company_id", companyId)
+          .eq("is_active", true);
+        if (mounted) setActiveMachinesCount(count ?? 0);
       }
       setLoading(false);
     })();
@@ -199,6 +215,14 @@ export function CompanySettings({ companyId }: { companyId: string }) {
 
   const currentPlan = company?.plan_type as PlanType | undefined;
   const planMeta = useMemo(() => (currentPlan ? PLAN_META[currentPlan] : null), [currentPlan]);
+  const companyPlanLimit = useMemo(() => {
+    if (!company) return null;
+    return machineLimitForPlan({
+      planId: subscription?.subscription.plan_id,
+      planType: company.plan_type,
+      planMaxMachines: subscription?.plan?.max_machines,
+    });
+  }, [company, subscription]);
 
   function goBack() {
     if (isSuperAdmin) {
@@ -410,18 +434,20 @@ export function CompanySettings({ companyId }: { companyId: string }) {
       toast.error("Alteração de plano restrita ao administrador do sistema.");
       return;
     }
+    const targetPlan: ChangeablePlanType = selectedPlan === "trial" ? "basic" : selectedPlan;
+    const target = planChangeTarget(targetPlan, selectedPeriod);
     setChangingPlan(true);
-    const { error } = await supabase.rpc("activate_plan", {
-      p_company_id: companyId,
-      p_plan: selectedPlan,
-      p_period: selectedPeriod,
-      p_expires_at: null,
+    const result = await setCompanySubscription({
+      companyId,
+      planId: target.planId,
+      status: "active",
+      periodDays: target.periodDays,
     });
     setChangingPlan(false);
     setConfirmPlanOpen(false);
     setPlanDialogOpen(false);
-    if (error) {
-      toast.error("Não foi possível ativar o plano.", { description: error.message });
+    if (!result.ok) {
+      toast.error("Não foi possível ativar o plano.", { description: result.error });
       return;
     }
     toast.success("Plano ativado manualmente.");
@@ -839,6 +865,17 @@ export function CompanySettings({ companyId }: { companyId: string }) {
                 {planMeta.label}
               </span>
               <p className="text-sm font-medium text-foreground">{planMeta.price}</p>
+              <p className="text-xs text-muted-foreground">
+                {companyPlanLimit != null
+                  ? `Limite do plano: ${companyPlanLimit} máquinas ativas`
+                  : "Limite do plano: máquinas sem limite"}
+                {" · "}
+                {activeMachinesCount == null
+                  ? "Uso: carregando..."
+                  : companyPlanLimit != null
+                    ? `Uso: ${activeMachinesCount} de ${companyPlanLimit} máquinas ativas`
+                    : `Uso: ${activeMachinesCount} máquinas ativas`}
+              </p>
               {subscription && (
                 <p className="text-xs text-muted-foreground">
                   Assinatura: {subscription.subscription.status}
@@ -848,9 +885,6 @@ export function CompanySettings({ companyId }: { companyId: string }) {
                         settings.timezone || company.timezone || "America/Sao_Paulo",
                       )}`
                     : ""}
-                  {subscription.plan?.max_machines != null
-                    ? ` · limite de ${subscription.plan.max_machines} máquinas`
-                    : " · máquinas sem limite"}
                 </p>
               )}
             </div>
@@ -885,6 +919,7 @@ export function CompanySettings({ companyId }: { companyId: string }) {
                           <div>
                             <p className="font-medium text-foreground">{meta.label}</p>
                             <p className="text-xs text-muted-foreground">{meta.price}</p>
+                            <p className="text-xs text-muted-foreground">{meta.machines}</p>
                           </div>
                           <span
                             className={`rounded-md px-2 py-1 text-xs font-medium ${meta.badge}`}
@@ -939,7 +974,8 @@ export function CompanySettings({ companyId }: { companyId: string }) {
                 O plano de <strong>{company.name}</strong> será ativado como{" "}
                 <strong>{PLAN_META[selectedPlan].label}</strong> (
                 {selectedPeriod === "annual" ? "anual" : "mensal"} · {PLAN_META[selectedPlan].price}
-                ), com vencimento calculado a partir de hoje.
+                {" · "}
+                {PLAN_META[selectedPlan].machines}), com vencimento calculado a partir de hoje.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

@@ -204,7 +204,7 @@ export function MachinePanel({
                   )}
                   {!view.machine.is_active && !canReactivate && (
                     <span className="text-xs text-destructive">
-                      Limite do plano atingido para reativar.
+                      Limite do plano atingido. Faça upgrade do plano para reativar esta máquina.
                     </span>
                   )}
                 </div>
