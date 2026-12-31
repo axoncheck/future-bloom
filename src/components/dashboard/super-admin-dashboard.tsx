@@ -46,15 +46,17 @@ function SummaryCard({
   hint: string;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-4 shadow-sm">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Icon className="size-3.5 text-primary" aria-hidden="true" />
-        {label}
+    <div className="min-w-0 rounded-lg border border-border bg-card p-3 shadow-sm sm:p-4">
+      <p className="flex items-start gap-1.5 text-[11px] font-medium leading-snug text-muted-foreground sm:text-xs">
+        <Icon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <span className="min-w-0 break-words">{label}</span>
       </p>
-      <p className="mt-2 font-display text-3xl font-semibold leading-none tabular-nums text-foreground">
+      <p className="mt-1.5 font-display text-2xl font-semibold leading-none tabular-nums text-foreground sm:mt-2 sm:text-3xl">
         {value}
       </p>
-      <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>
+      <p className="mt-1 text-[11px] leading-snug text-muted-foreground sm:mt-1.5 sm:text-xs">
+        {hint}
+      </p>
     </div>
   );
 }
@@ -142,21 +144,21 @@ export function SuperAdminDashboard() {
           </div>
         </Panel>
       ) : query.isLoading || !data ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-hidden="true">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5" aria-hidden="true">
           {[0, 1, 2, 3, 4].map((item) => (
             <div
               key={item}
-              className="animate-pulse rounded-lg border border-border bg-card p-4 shadow-sm"
+              className="animate-pulse rounded-lg border border-border bg-card p-3 shadow-sm sm:p-4"
             >
-              <div className="h-3 w-24 rounded-sm bg-muted/70" />
-              <div className="mt-3 h-8 w-12 rounded-sm bg-muted" />
-              <div className="mt-2 h-3 w-28 rounded-sm bg-muted/70" />
+              <div className="h-3 w-20 rounded-sm bg-muted/70 sm:w-24" />
+              <div className="mt-3 h-7 w-10 rounded-sm bg-muted sm:h-8 sm:w-12" />
+              <div className="mt-2 h-2.5 w-20 rounded-sm bg-muted/70 sm:h-3 sm:w-28" />
             </div>
           ))}
         </div>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5">
             <SummaryCard
               icon={Building2}
               label="Empresas"
