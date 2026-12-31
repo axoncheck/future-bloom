@@ -63,7 +63,7 @@ const PLAN_META: Record<
 > = {
   trial: {
     label: "Trial",
-    price: "Grátis por 30 dias",
+    price: "Grátis por 14 dias",
     badge: "bg-muted text-muted-foreground",
     machines: "Até 5 máquinas",
   },
