@@ -12,7 +12,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CompanyChecklistEditor } from "@/components/empresas/company-checklist-editor";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,7 +34,6 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import type { Database } from "@/integrations/supabase/types";
-import { canManageChecklistTemplates } from "@/lib/checklist-editor";
 import { formatDateInTimeZone } from "@/lib/dashboard";
 import { maskCNPJ, maskPhone, UF_LIST, unmask } from "@/lib/masks";
 import { fetchCompanySubscription, type CompanySubscription } from "@/lib/subscriptions";
@@ -129,7 +127,6 @@ function companyFormFromRow(row: Company): CompanyProfileForm {
 export function CompanySettings({ companyId }: { companyId: string }) {
   const navigate = useNavigate();
   const { isSuperAdmin, profile, reloadCompanies } = useWorkspace();
-  const canManageChecklist = canManageChecklistTemplates(profile, isSuperAdmin);
   const canManageCompany =
     isSuperAdmin ||
     (profile.role === "admin" && profile.company_id === companyId && profile.is_active);
@@ -827,9 +824,6 @@ export function CompanySettings({ companyId }: { companyId: string }) {
           </Button>
         )}
       </div>
-
-      {/* Checklist personalizado — somente admin da empresa ou super_admin */}
-      {canManageChecklist && <CompanyChecklistEditor companyId={companyId} />}
 
       {/* Plano */}
       <section className="rounded-lg border bg-card p-6">

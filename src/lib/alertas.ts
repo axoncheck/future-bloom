@@ -1,4 +1,5 @@
 import type { Database } from "@/integrations/supabase/types";
+import { alertStatusBucket, isOpenAlertStatus, type AlertStatusBucket } from "@/lib/alert-status";
 import { ALERT_SEVERITY_META, ALERT_TYPE_LABELS, EMPTY_VALUE, metaFor } from "@/lib/dashboard";
 import { supabase } from "@/lib/supabase";
 import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
@@ -27,8 +28,7 @@ export type AlertsData = {
   fetchedAt: string;
 };
 
-export type AlertStatusBucket = "open" | "resolved" | "dismissed" | "other";
-
+export type { AlertStatusBucket };
 export type AlertStatusFilter = "all" | AlertStatusBucket;
 
 export type AlertSeverityFilter = string;
@@ -241,13 +241,6 @@ function machineLabelFor(machine: AlertMachine | undefined): string {
   return parts.length > 0 ? parts.join(" · ") : EMPTY_VALUE;
 }
 
-function bucketForStatus(status: string): AlertStatusBucket {
-  if (status === "open" || status === "acknowledged") return "open";
-  if (status === "resolved") return "resolved";
-  if (status === "dismissed") return "dismissed";
-  return "other";
-}
-
 function compareAlertViews(a: AlertView, b: AlertView): number {
   if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1;
 
@@ -268,7 +261,7 @@ export function buildAlertViews(
   const views = data.alerts.map((alert): AlertView => {
     const status = normalizeKey(alert.status);
     const statusMeta = status ? ALERT_STATUS_META[status] : undefined;
-    const bucket = bucketForStatus(status);
+    const bucket = alertStatusBucket(status);
     const severity = normalizeKey(alert.severity);
     const severityMeta = metaFor(ALERT_SEVERITY_META, severity || null);
     const machine = alert.machine_id ? machinesById.get(alert.machine_id) : undefined;
@@ -288,7 +281,7 @@ export function buildAlertViews(
       statusLabel: statusMeta?.label ?? cleanText(alert.status),
       statusChip: statusMeta?.chip ?? NEUTRAL_CHIP,
       bucket,
-      isOpen: bucket === "open",
+      isOpen: isOpenAlertStatus(status),
       showResolvedAt: bucket === "resolved",
       dateLabel: formatAlertDate(alert.created_at, timeZone, now),
       timeLabel: formatAlertTime(alert.created_at, timeZone),

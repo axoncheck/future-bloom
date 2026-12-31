@@ -1,4 +1,5 @@
 import type { Database } from "@/integrations/supabase/types";
+import { OPEN_ALERT_STATUSES } from "@/lib/alert-status";
 import {
   EMPTY_VALUE,
   clampPercent,
@@ -265,7 +266,7 @@ export async function fetchMachinesData(companyId: string): Promise<MachinesData
         "id, machine_id, alert_type, severity, status, title, description, created_at, resolved_at",
       )
       .eq("company_id", companyId)
-      .in("status", ["open", "acknowledged"])
+      .in("status", [...OPEN_ALERT_STATUSES])
       .order("created_at", { ascending: false })
       .limit(100),
     // Own-company templates only. System templates (company_id null) are not
@@ -322,7 +323,7 @@ export async function fetchMachinesData(companyId: string): Promise<MachinesData
       ? checklistDb
           .from<RawChecklistTemplateItem>("checklist_template_items")
           .select(
-            "id, template_id, question, field_type, required, order_index, alert_severity, is_active",
+            "id, template_id, question, field_type, required, order_index, alert_severity, is_active, created_at",
           )
           .in("template_id", templateIds)
           .eq("is_active", true)

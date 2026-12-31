@@ -37,10 +37,12 @@ export function CompanySwitcher({ className }: { className?: string }) {
             disabled={companiesLoading || companies.length === 0}
             className="h-10 w-full min-w-[220px] cursor-pointer appearance-none rounded-md border border-border bg-card pl-9 pr-9 text-sm font-medium text-foreground shadow-sm transition-colors hover:border-ring/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {companies.length === 0 && (
+            {companies.length === 0 ? (
               <option value="">
                 {companiesLoading ? "Carregando empresas..." : "Nenhuma empresa disponível"}
               </option>
+            ) : (
+              <option value="">Selecione uma empresa...</option>
             )}
             {companies.map((company) => (
               <option key={company.id} value={company.id}>

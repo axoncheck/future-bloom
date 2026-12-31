@@ -6,7 +6,7 @@ export const CHECKLIST_RECENT_HISTORY_LIMIT = 8;
 export const FREE_MODE_LABEL = "Livre";
 export const CUSTOM_MODE_LABEL = "Personalizado";
 export const CHECKLIST_EDITOR_NOTICE =
-  "Modelo em modo somente leitura aqui. O editor do modelo fica em Configurações da empresa.";
+  "Modelo em modo somente leitura aqui. O editor do modelo fica na aba Checklist Personalizado do menu.";
 
 export type MachineChecklistModeKey = "free" | "custom";
 export type ChecklistItemStatusKey = "ok" | "atencao" | "critico" | "other";
@@ -19,6 +19,7 @@ export type RawChecklistTemplate = {
   description?: string | null;
   is_system?: boolean | null;
   is_active?: boolean | null;
+  created_at?: string | null;
 };
 
 export type RawChecklistTemplateItem = {
@@ -31,6 +32,7 @@ export type RawChecklistTemplateItem = {
   alert_severity?: string | null;
   alert_if?: unknown;
   is_active?: boolean | null;
+  created_at?: string | null;
 };
 
 export type RawDailyLogItem = {
@@ -689,14 +691,27 @@ export function buildMachineChecklistView({
     );
 
     let pendingMandatoryItems: ChecklistPendingItemView[] = [];
-    if (modeKey === "custom") {
-      const logTemplate =
-        (log.template_id ? ownTemplatesById.get(log.template_id) : undefined) ??
-        currentTemplate ??
-        null;
-      if (logTemplate) {
+    if (modeKey === "custom" && log.template_id) {
+      // Não retroatividade: o histórico só pode cobrar pendências do modelo
+      // que estava registrado neste próprio log (template_id), nunca do modelo
+      // atual criado depois. Sem template_id/da empresa => sem pendências.
+      const logTemplate = ownTemplatesById.get(log.template_id) ?? null;
+      const logTime =
+        parseTimestamp(log.started_at) ??
+        parseTimestamp(log.created_at) ??
+        parseTimestamp(log.log_date);
+      const templateTime = logTemplate ? parseTimestamp(logTemplate.created_at) : null;
+      const templateExistedAtLog =
+        logTemplate !== null &&
+        (templateTime === null || logTime === null || templateTime <= logTime);
+      if (logTemplate && templateExistedAtLog) {
         pendingMandatoryItems = sortedTemplateItems(
-          activeTemplateItems.filter((item) => item.template_id === logTemplate.id),
+          activeTemplateItems.filter((item) => {
+            if (item.template_id !== logTemplate.id) return false;
+            const itemTime = parseTimestamp(item.created_at);
+            // Item novo adicionado depois do registro também não vira pendência retroativa.
+            return itemTime === null || logTime === null || itemTime <= logTime;
+          }),
         )
           .map((item, index) => ({ item, order: index + 1 }))
           .filter(({ item }) => item.required !== false)

@@ -18,6 +18,7 @@ import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
 import { Route as AuthenticatedAlertasRouteImport } from './routes/_authenticated/alertas'
 import { Route as AuthenticatedAssinarRouteImport } from './routes/_authenticated/assinar'
 import { Route as AuthenticatedCadastrosPendentesRouteImport } from './routes/_authenticated/cadastros-pendentes'
+import { Route as AuthenticatedChecklistPersonalizadoRouteImport } from './routes/_authenticated/checklist-personalizado'
 import { Route as AuthenticatedChecklistsRouteImport } from './routes/_authenticated/checklists'
 import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
 import { Route as AuthenticatedContaRouteImport } from './routes/_authenticated/conta'
@@ -74,6 +75,12 @@ const AuthenticatedCadastrosPendentesRoute =
   AuthenticatedCadastrosPendentesRouteImport.update({
     id: '/cadastros-pendentes',
     path: '/cadastros-pendentes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedChecklistPersonalizadoRoute =
+  AuthenticatedChecklistPersonalizadoRouteImport.update({
+    id: '/checklist-personalizado',
+    path: '/checklist-personalizado',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedChecklistsRoute = AuthenticatedChecklistsRouteImport.update({
@@ -151,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/alertas': typeof AuthenticatedAlertasRoute
   '/assinar': typeof AuthenticatedAssinarRoute
   '/cadastros-pendentes': typeof AuthenticatedCadastrosPendentesRoute
+  '/checklist-personalizado': typeof AuthenticatedChecklistPersonalizadoRoute
   '/checklists': typeof AuthenticatedChecklistsRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/conta': typeof AuthenticatedContaRoute
@@ -173,6 +181,7 @@ export interface FileRoutesByTo {
   '/alertas': typeof AuthenticatedAlertasRoute
   '/assinar': typeof AuthenticatedAssinarRoute
   '/cadastros-pendentes': typeof AuthenticatedCadastrosPendentesRoute
+  '/checklist-personalizado': typeof AuthenticatedChecklistPersonalizadoRoute
   '/checklists': typeof AuthenticatedChecklistsRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/conta': typeof AuthenticatedContaRoute
@@ -197,6 +206,7 @@ export interface FileRoutesById {
   '/_authenticated/alertas': typeof AuthenticatedAlertasRoute
   '/_authenticated/assinar': typeof AuthenticatedAssinarRoute
   '/_authenticated/cadastros-pendentes': typeof AuthenticatedCadastrosPendentesRoute
+  '/_authenticated/checklist-personalizado': typeof AuthenticatedChecklistPersonalizadoRoute
   '/_authenticated/checklists': typeof AuthenticatedChecklistsRoute
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/_authenticated/conta': typeof AuthenticatedContaRoute
@@ -221,6 +231,7 @@ export interface FileRouteTypes {
     | '/alertas'
     | '/assinar'
     | '/cadastros-pendentes'
+    | '/checklist-personalizado'
     | '/checklists'
     | '/configuracoes'
     | '/conta'
@@ -243,6 +254,7 @@ export interface FileRouteTypes {
     | '/alertas'
     | '/assinar'
     | '/cadastros-pendentes'
+    | '/checklist-personalizado'
     | '/checklists'
     | '/configuracoes'
     | '/conta'
@@ -266,6 +278,7 @@ export interface FileRouteTypes {
     | '/_authenticated/alertas'
     | '/_authenticated/assinar'
     | '/_authenticated/cadastros-pendentes'
+    | '/_authenticated/checklist-personalizado'
     | '/_authenticated/checklists'
     | '/_authenticated/configuracoes'
     | '/_authenticated/conta'
@@ -352,6 +365,13 @@ declare module '@tanstack/react-router' {
       path: '/cadastros-pendentes'
       fullPath: '/cadastros-pendentes'
       preLoaderRoute: typeof AuthenticatedCadastrosPendentesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/checklist-personalizado': {
+      id: '/_authenticated/checklist-personalizado'
+      path: '/checklist-personalizado'
+      fullPath: '/checklist-personalizado'
+      preLoaderRoute: typeof AuthenticatedChecklistPersonalizadoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/checklists': {
@@ -463,6 +483,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAlertasRoute: typeof AuthenticatedAlertasRoute
   AuthenticatedAssinarRoute: typeof AuthenticatedAssinarRoute
   AuthenticatedCadastrosPendentesRoute: typeof AuthenticatedCadastrosPendentesRoute
+  AuthenticatedChecklistPersonalizadoRoute: typeof AuthenticatedChecklistPersonalizadoRoute
   AuthenticatedChecklistsRoute: typeof AuthenticatedChecklistsRoute
   AuthenticatedConfiguracoesRoute: typeof AuthenticatedConfiguracoesRoute
   AuthenticatedContaRoute: typeof AuthenticatedContaRoute
@@ -477,6 +498,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAlertasRoute: AuthenticatedAlertasRoute,
   AuthenticatedAssinarRoute: AuthenticatedAssinarRoute,
   AuthenticatedCadastrosPendentesRoute: AuthenticatedCadastrosPendentesRoute,
+  AuthenticatedChecklistPersonalizadoRoute:
+    AuthenticatedChecklistPersonalizadoRoute,
   AuthenticatedChecklistsRoute: AuthenticatedChecklistsRoute,
   AuthenticatedConfiguracoesRoute: AuthenticatedConfiguracoesRoute,
   AuthenticatedContaRoute: AuthenticatedContaRoute,

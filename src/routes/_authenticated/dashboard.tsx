@@ -1,14 +1,17 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, Building2, RefreshCw } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { AlertTriangle, ArrowLeft, Building2, RefreshCw } from "lucide-react";
 
 import { CompanySwitcher } from "@/components/company-switcher";
 import { AlertsPanel } from "@/components/dashboard/alerts-panel";
+import { ChecklistTodayDialog } from "@/components/dashboard/checklist-today-dialog";
 import { MachinesPanel } from "@/components/dashboard/machines-panel";
 import { MaintenancePanel } from "@/components/dashboard/maintenance-panel";
 import { Panel } from "@/components/dashboard/panel";
 import { RecentLogs } from "@/components/dashboard/recent-logs";
 import { StatusBand } from "@/components/dashboard/status-band";
+import { SuperAdminDashboard } from "@/components/dashboard/super-admin-dashboard";
 import { Button } from "@/components/ui/button";
 import { useCompanyTimezone, useWorkspace } from "@/contexts/WorkspaceContext";
 import {
@@ -36,6 +39,12 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
         content: "Indicadores em tempo real da operação de máquinas e operadores.",
       },
     ],
+  }),
+  validateSearch: (search: Record<string, unknown>): { empresa?: string } => ({
+    empresa:
+      typeof search.empresa === "string" && search.empresa.trim()
+        ? search.empresa.trim()
+        : undefined,
   }),
   component: DashboardPage,
 });
@@ -168,28 +177,64 @@ function ErrorPanel({
 
 function DashboardPage() {
   const timeZone = useCompanyTimezone();
-  const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
-    useWorkspace();
+  const search = Route.useSearch();
+  const {
+    isSuperAdmin,
+    selectedCompanyId,
+    selectedCompany,
+    companies,
+    setSelectedCompanyId,
+    companiesLoading,
+    companiesError,
+    reloadCompanies,
+  } = useWorkspace();
+  const [checklistsOpen, setChecklistsOpen] = useState(false);
+
+  const isGlobalSuperView = isSuperAdmin && !search.empresa;
+  const requestedCompanyId = isSuperAdmin ? (search.empresa ?? null) : selectedCompanyId;
+  const effectiveCompanyId = isSuperAdmin
+    ? requestedCompanyId && companies.some((company) => company.id === requestedCompanyId)
+      ? requestedCompanyId
+      : null
+    : selectedCompanyId;
+
+  useEffect(() => {
+    if (
+      isSuperAdmin &&
+      search.empresa &&
+      companies.some((company) => company.id === search.empresa)
+    ) {
+      setSelectedCompanyId(search.empresa);
+    }
+  }, [isSuperAdmin, search.empresa, companies, setSelectedCompanyId]);
 
   const query = useQuery({
-    queryKey: ["dashboard", selectedCompanyId],
-    queryFn: () => fetchDashboardData(selectedCompanyId as string),
-    enabled: Boolean(selectedCompanyId),
+    queryKey: ["dashboard", effectiveCompanyId],
+    queryFn: () => fetchDashboardData(effectiveCompanyId as string),
+    enabled: Boolean(effectiveCompanyId) && !isGlobalSuperView,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: 1,
   });
 
-  const data = query.data;
-  const companyIsInactive =
-    selectedCompany !== null &&
-    (!selectedCompany.is_active ||
-      (selectedCompany.status !== null && selectedCompany.status !== "active"));
+  if (isGlobalSuperView) {
+    return <SuperAdminDashboard />;
+  }
 
-  const waitingForWorkspace = companiesLoading && !selectedCompanyId && !companiesError;
-  const waitingForDashboard = Boolean(selectedCompanyId) && query.isLoading;
+  const data = query.data;
+  const effectiveCompany =
+    companies.find((company) => company.id === effectiveCompanyId) ?? selectedCompany;
+  const companyIsInactive =
+    effectiveCompany !== null &&
+    (!effectiveCompany.is_active ||
+      (effectiveCompany.status !== null && effectiveCompany.status !== "active"));
+
+  const waitingForWorkspace = companiesLoading && !effectiveCompanyId && !companiesError;
+  const waitingForDashboard = Boolean(effectiveCompanyId) && query.isLoading;
   const isInitialLoading = waitingForWorkspace || waitingForDashboard;
 
+  const machineNames = data ? buildMachineLabelMap(data.machines) : new Map<string, string>();
+  const operatorNames = data ? buildOperatorNameMap(data.operators) : new Map<string, string>();
   const lastUpdated = data ? `Atualizado às ${formatTime(data.fetchedAt, timeZone)}` : EMPTY_VALUE;
 
   return (
@@ -217,13 +262,22 @@ function DashboardPage() {
           </p>
         </div>
 
-        <div className="flex w-full items-end gap-2 sm:w-auto">
-          <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
+        <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+          {isSuperAdmin ? (
+            <Button asChild variant="outline" className="h-10 border-border bg-card">
+              <Link to="/dashboard" search={{}}>
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                Painel geral
+              </Link>
+            </Button>
+          ) : (
+            <CompanySwitcher className="min-w-0 flex-1 sm:flex-none" />
+          )}
           <Button
             type="button"
             variant="outline"
             onClick={() => void query.refetch()}
-            disabled={!selectedCompanyId || query.isFetching}
+            disabled={!effectiveCompanyId || query.isFetching}
             aria-label="Atualizar dados do painel"
             className="h-10 w-10 shrink-0 border-border bg-card px-0 sm:w-auto sm:px-3.5"
           >
@@ -252,7 +306,7 @@ function DashboardPage() {
           </span>
           <DashboardSkeleton />
         </>
-      ) : !selectedCompanyId ? (
+      ) : !effectiveCompanyId ? (
         <Panel>
           <div className="flex flex-col items-center px-6 py-12 text-center">
             <span className="flex size-11 items-center justify-center rounded-full border border-border bg-background/40 text-muted-foreground">
@@ -262,9 +316,17 @@ function DashboardPage() {
               Nenhuma empresa disponível
             </h2>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Seu usuário não tem acesso a uma empresa ativa. Fale com o administrador para liberar
-              o acesso.
+              {isSuperAdmin
+                ? "Selecione uma empresa no painel geral ou na visão global de empresas."
+                : "Seu usuário não tem acesso a uma empresa ativa. Fale com o administrador para liberar o acesso."}
             </p>
+            {isSuperAdmin && (
+              <Button asChild variant="outline" size="sm" className="mt-4">
+                <Link to="/dashboard" search={{}}>
+                  Voltar ao painel geral
+                </Link>
+              </Button>
+            )}
           </div>
         </Panel>
       ) : query.isError ? (
@@ -273,9 +335,13 @@ function DashboardPage() {
           message="Os dados desta empresa não puderam ser lidos agora. Verifique a conexão e tente novamente."
           onRetry={() => void query.refetch()}
         />
-      ) : data && selectedCompanyId ? (
-        <div key={selectedCompanyId} className="space-y-5">
-          <StatusBand stats={data.stats} logs={data.logs} />
+      ) : data && effectiveCompanyId ? (
+        <div key={effectiveCompanyId} className="space-y-5">
+          <StatusBand
+            stats={data.stats}
+            logs={data.logs}
+            onOpenChecklists={() => setChecklistsOpen(true)}
+          />
 
           <div
             className="dashboard-reveal grid gap-5 lg:grid-cols-12"
@@ -285,7 +351,7 @@ function DashboardPage() {
               <AlertsPanel
                 alerts={data.alerts}
                 totalOpen={data.stats.open_alerts}
-                machineNames={buildMachineLabelMap(data.machines)}
+                machineNames={machineNames}
               />
             </div>
             <div className="lg:col-span-5">
@@ -300,18 +366,28 @@ function DashboardPage() {
             <div className="lg:col-span-7">
               <RecentLogs
                 logs={data.logs}
-                machineNames={buildMachineLabelMap(data.machines)}
-                operatorNames={buildOperatorNameMap(data.operators)}
+                machineNames={machineNames}
+                operatorNames={operatorNames}
               />
             </div>
             <div className="lg:col-span-5">
               <MaintenancePanel
                 orders={data.orders}
                 totalOpen={data.stats.open_maintenance_orders}
-                machineNames={buildMachineLabelMap(data.machines)}
+                machineNames={machineNames}
               />
             </div>
           </div>
+
+          <ChecklistTodayDialog
+            open={checklistsOpen}
+            onOpenChange={setChecklistsOpen}
+            logs={data.logs}
+            logItems={data.logItems}
+            machineNames={machineNames}
+            operatorNames={operatorNames}
+            timeZone={timeZone}
+          />
         </div>
       ) : null}
     </div>

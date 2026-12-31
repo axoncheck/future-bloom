@@ -1,6 +1,11 @@
 import type { DashboardStats, Database } from "@/integrations/supabase/types";
+import { OPEN_ALERT_STATUSES } from "@/lib/alert-status";
+import { countTodayInProgress, resolveCompliance } from "@/lib/dashboard-rules";
 import { supabase } from "@/lib/supabase";
 import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
+import { checklistDb } from "@/lib/untyped-db";
+
+export { countTodayInProgress, resolveCompliance };
 
 type AlertRow = Database["public"]["Tables"]["alerts"]["Row"];
 type DailyLogRow = Database["public"]["Tables"]["daily_logs"]["Row"];
@@ -55,11 +60,22 @@ export type DashboardOrder = Pick<
 
 export type DashboardOperator = Pick<OperatorRow, "id" | "name" | "is_active">;
 
+export type DashboardLogItem = {
+  id: string;
+  daily_log_id: string;
+  item_name: string | null;
+  response_value: string | null;
+  is_within_normal: boolean | null;
+  ai_notes: string | null;
+  created_at: string | null;
+};
+
 export type DashboardData = {
   stats: DashboardStats;
   alerts: DashboardAlert[];
   machines: DashboardMachine[];
   logs: DashboardLog[];
+  logItems: DashboardLogItem[];
   orders: DashboardOrder[];
   operators: DashboardOperator[];
   fetchedAt: string;
@@ -90,48 +106,56 @@ function assertNoError(error: { message?: string } | null, context: string) {
  * database RLS policies remain the single source of access control.
  */
 export async function fetchDashboardData(companyId: string): Promise<DashboardData> {
-  const [statsResult, alertsResult, machinesResult, logsResult, ordersResult, operatorsResult] =
-    await Promise.all([
-      supabase.rpc("get_dashboard_stats", { p_company_id: companyId }),
-      supabase
-        .from("alerts")
-        .select(
-          "id, machine_id, alert_type, severity, status, title, description, created_at, resolved_at",
-        )
-        .eq("company_id", companyId)
-        .in("status", ["open", "acknowledged"])
-        .order("created_at", { ascending: false })
-        .limit(8),
-      supabase
-        .from("machines")
-        .select(
-          "id, identifier, brand, model, status, current_operator_id, last_horimeter, last_horimeter_at, last_checklist_at",
-        )
-        .eq("company_id", companyId)
-        .order("identifier", { ascending: true })
-        .limit(40),
-      supabase
-        .from("daily_logs")
-        .select(
-          "id, log_date, status, machine_id, operator_id, horimeter, worked_hours, summary, created_at, completed_at",
-        )
-        .eq("company_id", companyId)
-        .order("log_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(8),
-      supabase
-        .from("maintenance_orders")
-        .select("id, machine_id, title, priority, status, scheduled_date, created_at")
-        .eq("company_id", companyId)
-        .in("status", ["open", "in_progress"])
-        .order("created_at", { ascending: false })
-        .limit(6),
-      supabase
-        .from("operators")
-        .select("id, name, is_active")
-        .eq("company_id", companyId)
-        .limit(100),
-    ]);
+  const [
+    statsResult,
+    alertsResult,
+    openAlertCountResult,
+    machinesResult,
+    logsResult,
+    ordersResult,
+    operatorsResult,
+  ] = await Promise.all([
+    supabase.rpc("get_dashboard_stats", { p_company_id: companyId }),
+    supabase
+      .from("alerts")
+      .select(
+        "id, machine_id, alert_type, severity, status, title, description, created_at, resolved_at",
+      )
+      .eq("company_id", companyId)
+      .in("status", [...OPEN_ALERT_STATUSES])
+      .order("created_at", { ascending: false })
+      .limit(8),
+    supabase
+      .from("alerts")
+      .select("id", { count: "exact", head: true })
+      .eq("company_id", companyId)
+      .in("status", [...OPEN_ALERT_STATUSES]),
+    supabase
+      .from("machines")
+      .select(
+        "id, identifier, brand, model, status, current_operator_id, last_horimeter, last_horimeter_at, last_checklist_at",
+      )
+      .eq("company_id", companyId)
+      .order("identifier", { ascending: true })
+      .limit(40),
+    supabase
+      .from("daily_logs")
+      .select(
+        "id, log_date, status, machine_id, operator_id, horimeter, worked_hours, summary, created_at, completed_at",
+      )
+      .eq("company_id", companyId)
+      .order("log_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(20),
+    supabase
+      .from("maintenance_orders")
+      .select("id, machine_id, title, priority, status, scheduled_date, created_at")
+      .eq("company_id", companyId)
+      .in("status", ["open", "in_progress"])
+      .order("created_at", { ascending: false })
+      .limit(6),
+    supabase.from("operators").select("id, name, is_active").eq("company_id", companyId).limit(100),
+  ]);
 
   assertNoError(statsResult.error, "Falha ao carregar indicadores");
   assertNoError(alertsResult.error, "Falha ao carregar alertas");
@@ -140,13 +164,35 @@ export async function fetchDashboardData(companyId: string): Promise<DashboardDa
   assertNoError(ordersResult.error, "Falha ao carregar ordens de serviço");
   assertNoError(operatorsResult.error, "Falha ao carregar operadores");
 
+  const logs = (logsResult.data ?? []) as unknown as DashboardLog[];
+  const logIds = logs.map((log) => log.id).filter(Boolean);
+  let logItems: DashboardLogItem[] = [];
+  if (logIds.length > 0) {
+    const itemsResult = await checklistDb
+      .from<DashboardLogItem>("daily_log_items")
+      .select("id, daily_log_id, item_name, response_value, is_within_normal, ai_notes, created_at")
+      .in("daily_log_id", logIds)
+      .order("created_at", { ascending: true })
+      .limit(2000);
+    assertNoError(itemsResult.error, "Falha ao carregar itens dos checklists");
+    logItems = (itemsResult.data ?? []) as unknown as DashboardLogItem[];
+  }
+
   const rawStats = (statsResult.data ?? {}) as Partial<DashboardStats>;
+  // Contagem canônica (open + acknowledged), igual às telas de Alertas,
+  // Empresas e Máquinas. Não confia em RPC que pode contar só status "open".
+  const exactOpenAlerts = toFiniteNumber(openAlertCountResult.count);
 
   return {
-    stats: { ...EMPTY_STATS, ...rawStats },
+    stats: {
+      ...EMPTY_STATS,
+      ...rawStats,
+      open_alerts: exactOpenAlerts ?? rawStats.open_alerts ?? null,
+    },
     alerts: (alertsResult.data ?? []) as unknown as DashboardAlert[],
     machines: (machinesResult.data ?? []) as unknown as DashboardMachine[],
-    logs: (logsResult.data ?? []) as unknown as DashboardLog[],
+    logs,
+    logItems,
     orders: (ordersResult.data ?? []) as unknown as DashboardOrder[],
     operators: (operatorsResult.data ?? []) as unknown as DashboardOperator[],
     fetchedAt: new Date().toISOString(),
@@ -271,48 +317,6 @@ export function formatRelativeTime(
     day: "2-digit",
     month: "short",
   }).format(date);
-}
-
-/**
- * get_dashboard_stats().today_checklists counts closed statuses only
- * (completed, pending, partial, missed) and leaves `in_progress` out.
- * Summing today's in-progress logs keeps the "today" counter aligned with
- * compliance_rate (completed / all logs).
- */
-export function countTodayInProgress(
-  logs: DashboardLog[],
-  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
-  now: Date = new Date(),
-): number {
-  const tz = safeTimeZone(timeZone);
-  const today = dateKeyInTimeZone(tz, now);
-  return logs.filter((log) => {
-    if (log.status !== "in_progress") return false;
-    if (log.log_date === today) return true;
-    const created = parseDate(log.created_at);
-    return created !== null && dateKeyInTimeZone(tz, created) === today;
-  }).length;
-}
-
-/**
- * The RPC returns compliance_rate = 0 when there are no logs in the period.
- * Treat that case as "sem dado" (—) instead of painting a red 0%.
- */
-export function resolveCompliance(stats: DashboardStats, logs: DashboardLog[]): number | null {
-  const rate = clampPercent(stats.compliance_rate);
-  if (rate === null) return null;
-
-  const todayTotal = toFiniteNumber(stats.today_checklists?.total) ?? 0;
-  if (rate === 0 && todayTotal === 0 && !hasRecentLogs(logs)) return null;
-  return rate;
-}
-
-function hasRecentLogs(logs: DashboardLog[], now: Date = new Date()): boolean {
-  const cutoff = now.getTime() - 7 * 24 * 60 * 60 * 1000;
-  return logs.some((log) => {
-    const date = parseDate(log.created_at) ?? parseDate(log.log_date);
-    return date !== null && date.getTime() >= cutoff;
-  });
 }
 
 export function formatDateTimeInTimeZone(
