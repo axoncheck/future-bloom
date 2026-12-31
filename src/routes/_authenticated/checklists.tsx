@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, Building2, ClipboardCheck, RefreshCw } from "lucide-react";
 
 import { ChecklistCard } from "@/components/checklists/checklist-card";
+import { ChecklistDetailSheet } from "@/components/checklists/checklist-detail-sheet";
 import { ChecklistFilters } from "@/components/checklists/checklist-filters";
 import { CompanySwitcher } from "@/components/company-switcher";
 import { Panel, PanelEmpty } from "@/components/dashboard/panel";
@@ -143,6 +144,7 @@ function ChecklistsBoard({ data }: { data: ChecklistsData }) {
   const timeZone = useCompanyTimezone();
   const [statusFilter, setStatusFilter] = useState("all");
   const [periodFilter, setPeriodFilter] = useState<ChecklistPeriodFilter>("all");
+  const [selectedView, setSelectedView] = useState<ChecklistView | null>(null);
 
   const views = useMemo(() => buildChecklistViews(data, timeZone), [data, timeZone]);
   const statusOptions = useMemo(() => buildChecklistStatusOptions(data.logs), [data.logs]);
@@ -186,6 +188,7 @@ function ChecklistsBoard({ data }: { data: ChecklistsData }) {
             <ChecklistCard
               key={view.id}
               view={view}
+              onOpen={setSelectedView}
               style={{ animationDelay: `${Math.min(index, 5) * 50}ms` }}
             />
           ))}
@@ -199,6 +202,13 @@ function ChecklistsBoard({ data }: { data: ChecklistsData }) {
           />
         </Panel>
       )}
+
+      <ChecklistDetailSheet
+        view={selectedView}
+        onOpenChange={(open) => {
+          if (!open) setSelectedView(null);
+        }}
+      />
     </div>
   );
 }

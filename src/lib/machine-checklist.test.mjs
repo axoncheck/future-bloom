@@ -565,6 +565,125 @@ test("item inativo não aparece como vigente nem entra nas pendências do checkl
   );
 });
 
+test("modelo novo não se aplica retroativamente a checklist antigo", () => {
+  const oldTemplates = [
+    ...templates,
+    {
+      id: "tpl-new-after-log",
+      company_id: "comp-1",
+      category_id: "cat-3",
+      name: "Modelo criado depois",
+      is_active: true,
+      created_at: "2026-12-31T10:00:00Z",
+    },
+  ];
+  const oldTemplateItems = [
+    ...templateItems,
+    {
+      id: "ci-new-after-log",
+      template_id: "tpl-new-after-log",
+      question: "Item novo obrigatório",
+      required: true,
+      order_index: 1,
+      alert_severity: "critical",
+      created_at: "2026-12-31T10:00:00Z",
+    },
+  ];
+
+  // 1) Log antigo com template de sistema/legado que não é modelo da empresa:
+  // não pode herdar o modelo atual da categoria nem suas pendências.
+  const legacy = buildMachineChecklistView({
+    companyId: "comp-1",
+    machineId: "mach-1",
+    categoryId: "cat-1",
+    timezone: "America/Cuiaba",
+    templates,
+    templateItems,
+    operatorNames: operators,
+    logs: [
+      {
+        id: "log-legacy",
+        machine_id: "mach-1",
+        operator_id: "op-1",
+        log_date: "2026-12-28",
+        status: "completed",
+        checklist_mode: "custom",
+        template_id: "tpl-system",
+        horimeter: 1419,
+        started_at: "2026-12-28T19:42:45Z",
+        completed_at: "2026-12-29T01:50:40Z",
+      },
+    ],
+    logItems: [
+      {
+        id: "li-legacy",
+        daily_log_id: "log-legacy",
+        template_item_id: "sys-old-item",
+        item_name: "Óleo do motor",
+        response_value: "ok",
+        is_within_normal: true,
+        created_at: "2026-12-28T20:00:00Z",
+      },
+    ],
+  });
+  assert.equal(legacy.history.length, 1);
+  assert.deepEqual(
+    legacy.history[0].items.map((item) => item.name),
+    ["Óleo do motor"],
+  );
+  assert.deepEqual(legacy.history[0].pendingMandatoryItems, []);
+
+  // 2) Log anterior à criação do modelo (mesmo template_id): sem pendências.
+  const beforeTemplate = buildMachineChecklistView({
+    companyId: "comp-1",
+    machineId: "mach-1",
+    categoryId: "cat-3",
+    timezone: "America/Cuiaba",
+    templates: oldTemplates,
+    templateItems: oldTemplateItems,
+    operatorNames: operators,
+    logs: [
+      {
+        id: "log-before-template",
+        machine_id: "mach-1",
+        operator_id: "op-1",
+        log_date: "2026-12-28",
+        status: "partial",
+        checklist_mode: "custom",
+        template_id: "tpl-new-after-log",
+        started_at: "2026-12-28T12:00:00Z",
+      },
+    ],
+    logItems: [],
+  });
+  assert.deepEqual(beforeTemplate.history[0].pendingMandatoryItems, []);
+
+  // 3) Item adicionado depois do log não vira pendência retroativa.
+  const afterItem = buildMachineChecklistView({
+    companyId: "comp-1",
+    machineId: "mach-1",
+    categoryId: "cat-3",
+    timezone: "America/Cuiaba",
+    templates: oldTemplates,
+    templateItems: oldTemplateItems,
+    operatorNames: operators,
+    logs: [
+      {
+        id: "log-older-item",
+        machine_id: "mach-1",
+        operator_id: "op-1",
+        log_date: "2026-12-30",
+        status: "partial",
+        checklist_mode: "custom",
+        template_id: "tpl-new-after-log",
+        started_at: "2026-12-30T12:00:00Z",
+      },
+    ],
+    logItems: [],
+  });
+  assert.deepEqual(afterItem.history[0].pendingMandatoryItems, []);
+});
+
 test("status livre reconhece ok, atenção, crítico e item fora do normal", () => {
   assert.equal(itemStatusKey("ok"), "ok");
   assert.equal(itemStatusKey("tudo ok", true), "ok");

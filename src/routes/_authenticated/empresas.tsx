@@ -227,7 +227,7 @@ function CompaniesPage() {
 
   function handleSelect(companyId: string) {
     setSelectedCompanyId(companyId);
-    void navigate({ to: "/dashboard" });
+    void navigate({ to: "/dashboard", search: { empresa: companyId } });
   }
 
   return (

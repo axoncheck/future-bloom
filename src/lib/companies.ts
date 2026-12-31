@@ -1,4 +1,5 @@
 import type { Database } from "@/integrations/supabase/types";
+import { OPEN_ALERT_STATUSES } from "@/lib/alert-status";
 import { EMPTY_VALUE, formatCount, toFiniteNumber } from "@/lib/dashboard";
 import { maskCNPJ, PLAN_OPTIONS, unmask } from "@/lib/masks";
 import { supabase } from "@/lib/supabase";
@@ -99,7 +100,7 @@ async function fetchCompanyCounters(
         .from("alerts")
         .select("id", { count: "exact", head: true })
         .eq("company_id", companyId)
-        .in("status", ["open", "acknowledged"]),
+        .in("status", [...OPEN_ALERT_STATUSES]),
     ),
   ]);
 

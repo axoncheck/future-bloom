@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 
-const BACKEND_URL = (
+export const BACKEND_URL = (
   (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
   "https://spirited-imagination-production-35e0.up.railway.app"
 ).replace(/\/+$/, "");

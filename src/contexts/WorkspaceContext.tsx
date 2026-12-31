@@ -103,12 +103,10 @@ export function WorkspaceProvider({
     if (!companiesQuery.data) return null;
 
     if (isSuperAdmin) {
+      // Super_admin não cai automaticamente dentro de uma empresa: o painel
+      // geral é o destino inicial e a empresa só é selecionada ao clicar nela.
       const hasStored = storedCompanyId && companies.some((c) => c.id === storedCompanyId);
-      if (hasStored) return storedCompanyId;
-      const hasOwn = profile.company_id && companies.some((c) => c.id === profile.company_id);
-      if (hasOwn) return profile.company_id;
-      const active = companies.find((c) => c.status === "active" && c.is_active);
-      return active?.id ?? companies[0]?.id ?? null;
+      return hasStored ? storedCompanyId : null;
     }
 
     if (profile.company_id && companies.some((c) => c.id === profile.company_id)) {

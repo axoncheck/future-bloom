@@ -4,6 +4,7 @@ import {
   Building2,
   ClipboardCheck,
   LayoutDashboard,
+  ListChecks,
   Settings,
   Truck,
   UserCheck,
@@ -28,14 +29,15 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import axonLogo from "@/assets/axon-logo.png";
 
 const superAdminItems = [
-  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+  { title: "Painel geral", url: "/dashboard", icon: LayoutDashboard },
   { title: "Empresas", url: "/empresas", icon: Building2 },
+  { title: "Cadastros Pendentes", url: "/cadastros-pendentes", icon: UserCheck },
+  { title: "Checklist Personalizado", url: "/checklist-personalizado", icon: ListChecks },
   { title: "Operadores", url: "/operadores", icon: Users },
   { title: "Máquinas", url: "/maquinas", icon: Truck },
   { title: "Checklists", url: "/checklists", icon: ClipboardCheck },
   { title: "Alertas", url: "/alertas", icon: Bell },
   { title: "Configurações", url: "/configuracoes", icon: Settings },
-  { title: "Cadastros Pendentes", url: "/cadastros-pendentes", icon: UserCheck },
 ] as const;
 
 const clientAdminItems = [
@@ -43,6 +45,7 @@ const clientAdminItems = [
   { title: "Operadores", url: "/operadores", icon: Users },
   { title: "Máquinas", url: "/maquinas", icon: Truck },
   { title: "Checklists", url: "/checklists", icon: ClipboardCheck },
+  { title: "Checklist Personalizado", url: "/checklist-personalizado", icon: ListChecks },
   { title: "Alertas", url: "/alertas", icon: Bell },
   { title: "Configurações", url: "/configuracoes", icon: Settings },
 ] as const;
@@ -108,6 +111,7 @@ export function AppSidebar() {
                     <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
                       <Link
                         to={item.url}
+                        search={item.url === "/dashboard" ? { empresa: undefined } : undefined}
                         className="flex items-center gap-2"
                         onClick={() => {
                           if (isMobile) setOpenMobile(false);

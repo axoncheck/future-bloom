@@ -1,23 +1,45 @@
 import type { Database } from "@/integrations/supabase/types";
 import { EMPTY_VALUE, LOG_STATUS_META, formatMeasurement, metaFor } from "@/lib/dashboard";
+import {
+  itemStatusChip,
+  itemStatusKey,
+  itemStatusLabel,
+  type ChecklistItemStatusKey,
+} from "@/lib/machine-checklist";
 import { supabase } from "@/lib/supabase";
 import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
+import { checklistDb } from "@/lib/untyped-db";
 
-type DailyLogRow = Database["public"]["Tables"]["daily_logs"]["Row"];
 type MachineRow = Database["public"]["Tables"]["machines"]["Row"];
 type OperatorRow = Database["public"]["Tables"]["operators"]["Row"];
 
-export type ChecklistLog = Pick<
-  DailyLogRow,
-  | "id"
-  | "machine_id"
-  | "operator_id"
-  | "log_date"
-  | "status"
-  | "horimeter"
-  | "start_horimeter"
-  | "end_horimeter"
->;
+export type ChecklistLog = {
+  id: string;
+  machine_id: string | null;
+  operator_id: string | null;
+  log_date: string | null;
+  status: string | null;
+  horimeter: number | null;
+  start_horimeter: number | null;
+  end_horimeter: number | null;
+  checklist_mode?: string | null;
+  template_id?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  summary?: string | null;
+  observations?: string | null;
+};
+
+export type ChecklistLogItem = {
+  id: string;
+  daily_log_id: string;
+  template_item_id?: string | null;
+  item_name?: string | null;
+  response_value?: string | null;
+  is_within_normal?: boolean | null;
+  ai_notes?: string | null;
+  created_at?: string | null;
+};
 
 export type ChecklistMachine = Pick<MachineRow, "id" | "identifier" | "brand" | "model">;
 
@@ -27,7 +49,17 @@ export type ChecklistsData = {
   logs: ChecklistLog[];
   machines: ChecklistMachine[];
   operators: ChecklistOperator[];
+  items: ChecklistLogItem[];
   fetchedAt: string;
+};
+
+export type ChecklistDetailItemView = {
+  id: string;
+  name: string;
+  statusKey: ChecklistItemStatusKey;
+  statusLabel: string;
+  statusChip: string;
+  observation: string | null;
 };
 
 export type ChecklistView = {
@@ -39,9 +71,14 @@ export type ChecklistView = {
   statusChip: string;
   machineLabel: string;
   operatorLabel: string;
+  modeLabel: string;
+  startedAtLabel: string;
+  completedAtLabel: string;
+  summary: string | null;
   horimeterLabel: string;
   startHorimeterLabel: string;
   endHorimeterLabel: string;
+  items: ChecklistDetailItemView[];
 };
 
 export type ChecklistStatusOption = {
@@ -77,10 +114,11 @@ export async function fetchChecklistsData(companyId: string): Promise<Checklists
     supabase
       .from("daily_logs")
       .select(
-        "id, machine_id, operator_id, log_date, status, horimeter, start_horimeter, end_horimeter",
+        "id, machine_id, operator_id, log_date, status, horimeter, start_horimeter, end_horimeter, checklist_mode, template_id, started_at, completed_at, summary, observations",
       )
       .eq("company_id", companyId)
       .order("log_date", { ascending: false })
+      .order("created_at", { ascending: false })
       .limit(500),
     supabase
       .from("machines")
@@ -100,10 +138,29 @@ export async function fetchChecklistsData(companyId: string): Promise<Checklists
   assertNoError(machinesResult.error, "Falha ao carregar máquinas");
   assertNoError(operatorsResult.error, "Falha ao carregar operadores");
 
+  const logs = (logsResult.data ?? []) as unknown as ChecklistLog[];
+  const logIds = logs.map((log) => log.id).filter(Boolean);
+  const items: ChecklistLogItem[] = [];
+  // IDs em blocos para não estourar o tamanho da URL do PostgREST.
+  for (let offset = 0; offset < logIds.length; offset += 100) {
+    const chunk = logIds.slice(offset, offset + 100);
+    const itemsResult = await checklistDb
+      .from<ChecklistLogItem>("daily_log_items")
+      .select(
+        "id, daily_log_id, template_item_id, item_name, response_value, is_within_normal, ai_notes, created_at",
+      )
+      .in("daily_log_id", chunk)
+      .order("created_at", { ascending: true })
+      .limit(5000);
+    assertNoError(itemsResult.error, "Falha ao carregar itens dos checklists");
+    items.push(...((itemsResult.data ?? []) as unknown as ChecklistLogItem[]));
+  }
+
   return {
-    logs: (logsResult.data ?? []) as unknown as ChecklistLog[],
+    logs,
     machines: (machinesResult.data ?? []) as unknown as ChecklistMachine[],
     operators: (operatorsResult.data ?? []) as unknown as ChecklistOperator[],
+    items,
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -259,6 +316,13 @@ export function buildChecklistViews(
 ): ChecklistView[] {
   const machinesById = new Map(data.machines.map((machine) => [machine.id, machine]));
   const operatorsById = new Map(data.operators.map((operator) => [operator.id, operator]));
+  const itemsByLog = new Map<string, ChecklistLogItem[]>();
+  for (const item of data.items ?? []) {
+    if (!item?.daily_log_id) continue;
+    const list = itemsByLog.get(item.daily_log_id) ?? [];
+    list.push(item);
+    itemsByLog.set(item.daily_log_id, list);
+  }
 
   return data.logs.map((log) => {
     const status = normalizeStatus(log.status);
@@ -266,6 +330,19 @@ export function buildChecklistViews(
     const machine = log.machine_id ? machinesById.get(log.machine_id) : undefined;
     const operator = log.operator_id ? operatorsById.get(log.operator_id) : undefined;
     const operatorName = operator?.name?.trim();
+    const mode = normalizeStatus(log.checklist_mode);
+    const modeLabel = mode === "custom" ? "Personalizado" : "Livre";
+    const detailItems = (itemsByLog.get(log.id) ?? []).map((item) => {
+      const statusKey = itemStatusKey(item.response_value, item.is_within_normal);
+      return {
+        id: item.id,
+        name: item.item_name?.trim() || "Item sem nome",
+        statusKey,
+        statusLabel: itemStatusLabel(item.response_value, item.is_within_normal),
+        statusChip: itemStatusChip(item.response_value, item.is_within_normal),
+        observation: item.ai_notes?.trim() || null,
+      };
+    });
 
     return {
       id: log.id,
@@ -276,9 +353,14 @@ export function buildChecklistViews(
       statusChip: statusMeta.chip,
       machineLabel: machineLabelFor(machine),
       operatorLabel: operatorName || EMPTY_VALUE,
+      modeLabel,
+      startedAtLabel: formatChecklistTime(log.started_at, timeZone),
+      completedAtLabel: formatChecklistTime(log.completed_at, timeZone),
+      summary: log.summary?.trim() || log.observations?.trim() || null,
       horimeterLabel: formatMeasurement(log.horimeter, "h"),
       startHorimeterLabel: formatMeasurement(log.start_horimeter, "h"),
       endHorimeterLabel: formatMeasurement(log.end_horimeter, "h"),
+      items: detailItems,
     };
   });
 }

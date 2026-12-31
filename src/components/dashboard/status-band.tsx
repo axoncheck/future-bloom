@@ -85,9 +85,10 @@ function ComplianceSummary({ value }: { value: number | null }) {
   if (value === null) {
     return (
       <>
-        <p className="text-sm font-medium text-foreground">Sem checklists no período</p>
+        <p className="text-sm font-medium text-foreground">Sem checklists hoje</p>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Ainda não há registros suficientes para calcular a conformidade.
+          A conformidade não é calculada sem checklist registrado hoje — não exibimos 100% sem
+          dados.
         </p>
       </>
     );
@@ -122,7 +123,44 @@ function ComplianceSummary({ value }: { value: number | null }) {
   );
 }
 
-function Metric({ label, value, hint }: { label: string; value: string; hint: string }) {
+function Metric({
+  label,
+  value,
+  hint,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  onClick?: () => void;
+}) {
+  const content = (
+    <>
+      <span className="block text-xs font-medium text-muted-foreground">{label}</span>
+      <span className="mt-1 block">
+        <span className="block font-display text-3xl font-semibold leading-none tabular-nums text-foreground">
+          {value}
+        </span>
+        <span className="mt-1.5 block text-xs leading-snug text-muted-foreground">{hint}</span>
+      </span>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <div className="bg-card">
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={`${label}: abrir detalhe com itens`}
+          className="h-full w-full px-4 py-4 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 sm:px-5"
+        >
+          {content}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-card px-4 py-4 sm:px-5">
       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
@@ -143,7 +181,15 @@ const FLEET_STATUSES = [
   { key: "machines_offline", status: "offline" },
 ] as const;
 
-export function StatusBand({ stats, logs }: { stats: DashboardStats; logs: DashboardLog[] }) {
+export function StatusBand({
+  stats,
+  logs,
+  onOpenChecklists,
+}: {
+  stats: DashboardStats;
+  logs: DashboardLog[];
+  onOpenChecklists?: () => void;
+}) {
   const compliance = resolveCompliance(stats, logs);
   const today = stats.today_checklists;
   const totalMachines = toFiniteNumber(stats.total_machines);
@@ -322,7 +368,12 @@ export function StatusBand({ stats, logs }: { stats: DashboardStats; logs: Dashb
             value={formatCount(activeOperators)}
             hint={operatorsHint}
           />
-          <Metric label="Checklists hoje" value={formatCount(todayTotal)} hint={checklistsHint} />
+          <Metric
+            label="Checklists hoje"
+            value={formatCount(todayTotal)}
+            hint={checklistsHint}
+            onClick={onOpenChecklists}
+          />
         </dl>
       </div>
     </section>

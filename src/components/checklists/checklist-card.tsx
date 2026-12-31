@@ -4,11 +4,22 @@ import { CalendarDays, Gauge, Truck, User } from "lucide-react";
 import type { ChecklistView } from "@/lib/checklists";
 import { cn } from "@/lib/utils";
 
-export function ChecklistCard({ view, style }: { view: ChecklistView; style?: CSSProperties }) {
+export function ChecklistCard({
+  view,
+  style,
+  onOpen,
+}: {
+  view: ChecklistView;
+  style?: CSSProperties;
+  onOpen?: (view: ChecklistView) => void;
+}) {
   return (
-    <article
+    <button
+      type="button"
+      onClick={() => onOpen?.(view)}
       style={style}
-      className="dashboard-reveal flex h-full min-w-0 flex-col rounded-lg border border-border bg-card p-5 shadow-sm"
+      aria-label={`Abrir detalhe do checklist de ${view.dateLabel} — ${view.machineLabel}, ${view.items.length} itens registrados`}
+      className="dashboard-reveal flex h-full min-w-0 flex-col rounded-lg border border-border bg-card p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-ring/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
     >
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0">
@@ -84,6 +95,6 @@ export function ChecklistCard({ view, style }: { view: ChecklistView; style?: CS
           </span>
         </div>
       </div>
-    </article>
+    </button>
   );
 }
