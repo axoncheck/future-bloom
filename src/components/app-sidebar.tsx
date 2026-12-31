@@ -63,11 +63,26 @@ export function AppSidebar() {
   const { isSuperAdmin, profile } = useWorkspace();
   const collapsed = state === "collapsed";
   const currentPath = useRouterState({ select: (router) => router.location.pathname });
-  const items = isSuperAdmin
+  const baseItems = isSuperAdmin
     ? superAdminItems
     : profile.role === "admin"
       ? clientAdminItems
       : clientUserItems;
+  // Blindagem contra duplicidade: mantém apenas o primeiro item de cada rota
+  // e de cada título (case/acentos normalizados).
+  const seenRoutes = new Set<string>();
+  const seenTitles = new Set<string>();
+  const items = baseItems.filter((item) => {
+    const normalizedTitle = item.title
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toLowerCase();
+    if (seenRoutes.has(item.url) || seenTitles.has(normalizedTitle)) return false;
+    seenRoutes.add(item.url);
+    seenTitles.add(normalizedTitle);
+    return true;
+  });
 
   return (
     <Sidebar collapsible="icon">

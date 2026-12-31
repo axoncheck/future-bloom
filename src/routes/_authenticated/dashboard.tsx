@@ -244,6 +244,12 @@ function DashboardPage() {
           <h1 className="font-display text-4xl font-semibold leading-none tracking-tight text-foreground sm:text-5xl">
             Painel da operação
           </h1>
+          {effectiveCompany?.name && (
+            <p className="mt-2 flex items-center gap-1.5 text-base font-semibold leading-tight text-foreground sm:text-lg">
+              <Building2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <span className="break-words">{effectiveCompany.name}</span>
+            </p>
+          )}
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
             <span>{formatLongDate(timeZone)}</span>
             <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
