@@ -1,7 +1,7 @@
 import type { Database } from "@/integrations/supabase/types";
-import { CHECKLIST_TIMEZONE, dateKeyInTimeZone } from "@/lib/companies";
 import { ALERT_SEVERITY_META, ALERT_TYPE_LABELS, EMPTY_VALUE, metaFor } from "@/lib/dashboard";
 import { supabase } from "@/lib/supabase";
+import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
 
 type AlertRow = Database["public"]["Tables"]["alerts"]["Row"];
 type MachineRow = Database["public"]["Tables"]["machines"]["Row"];
@@ -142,7 +142,7 @@ export async function fetchAlertsData(companyId: string): Promise<AlertsData> {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Local dates and times (America/Cuiaba)                                     */
+/* Datas e horários no fuso da empresa                                        */
 /* -------------------------------------------------------------------------- */
 
 function parseTimestamp(value: unknown): Date | null {
@@ -151,9 +151,12 @@ function parseTimestamp(value: unknown): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function formatAlertReferenceDate(now: Date = new Date()): string {
+export function formatAlertReferenceDate(
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): string {
   const formatted = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: CHECKLIST_TIMEZONE,
+    timeZone: safeTimeZone(timeZone),
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -161,16 +164,20 @@ export function formatAlertReferenceDate(now: Date = new Date()): string {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
-export function formatAlertDate(value: unknown, now: Date = new Date()): string {
+export function formatAlertDate(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): string {
   const date = parseTimestamp(value);
   if (!date) return EMPTY_VALUE;
+  const tz = safeTimeZone(timeZone);
 
   const sameYear =
-    dateKeyInTimeZone(CHECKLIST_TIMEZONE, date).slice(0, 4) ===
-    dateKeyInTimeZone(CHECKLIST_TIMEZONE, now).slice(0, 4);
+    dateKeyInTimeZone(tz, date).slice(0, 4) === dateKeyInTimeZone(tz, now).slice(0, 4);
 
   const formatted = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: CHECKLIST_TIMEZONE,
+    timeZone: tz,
     day: "2-digit",
     month: "2-digit",
     ...(sameYear ? {} : { year: "2-digit" as const }),
@@ -179,12 +186,15 @@ export function formatAlertDate(value: unknown, now: Date = new Date()): string 
   return formatted || EMPTY_VALUE;
 }
 
-export function formatAlertTime(value: unknown): string {
+export function formatAlertTime(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+): string {
   const date = parseTimestamp(value);
   if (!date) return EMPTY_VALUE;
 
   const formatted = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: CHECKLIST_TIMEZONE,
+    timeZone: safeTimeZone(timeZone),
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -193,10 +203,14 @@ export function formatAlertTime(value: unknown): string {
   return formatted || EMPTY_VALUE;
 }
 
-export function formatAlertDateTime(value: unknown, now: Date = new Date()): string {
+export function formatAlertDateTime(
+  value: unknown,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): string {
   const date = parseTimestamp(value);
   if (!date) return EMPTY_VALUE;
-  return `${formatAlertDate(value, now)} · ${formatAlertTime(value)}`;
+  return `${formatAlertDate(value, timeZone, now)} · ${formatAlertTime(value, timeZone)}`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -244,7 +258,11 @@ function compareAlertViews(a: AlertView, b: AlertView): number {
   return a.id.localeCompare(b.id);
 }
 
-export function buildAlertViews(data: AlertsData, now: Date = new Date()): AlertView[] {
+export function buildAlertViews(
+  data: AlertsData,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): AlertView[] {
   const machinesById = new Map(data.machines.map((machine) => [machine.id, machine]));
 
   const views = data.alerts.map((alert): AlertView => {
@@ -272,9 +290,9 @@ export function buildAlertViews(data: AlertsData, now: Date = new Date()): Alert
       bucket,
       isOpen: bucket === "open",
       showResolvedAt: bucket === "resolved",
-      dateLabel: formatAlertDate(alert.created_at, now),
-      timeLabel: formatAlertTime(alert.created_at),
-      resolvedAtLabel: formatAlertDateTime(alert.resolved_at, now),
+      dateLabel: formatAlertDate(alert.created_at, timeZone, now),
+      timeLabel: formatAlertTime(alert.created_at, timeZone),
+      resolvedAtLabel: formatAlertDateTime(alert.resolved_at, timeZone, now),
       createdAtMs: createdAt ? createdAt.getTime() : null,
     };
   });

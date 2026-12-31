@@ -53,12 +53,13 @@ export function MachineCard({
   style?: React.CSSProperties;
 }) {
   const { machine, category, operatorToday, measurement, diesel, alerts, openOrders } = view;
+  const timeZone = view.timezone;
   const statusMeta = machineStatusFor(machine.status);
 
   const dieselValue =
     diesel.totalLiters !== null ? formatMeasurement(diesel.totalLiters, "L") : EMPTY_VALUE;
   const dieselHint = diesel.last
-    ? `Último ${formatLogDate(diesel.last.log_date)} · ${formatMeasurement(diesel.last.liters, "L")}`
+    ? `Último ${formatLogDate(diesel.last.log_date, timeZone)} · ${formatMeasurement(diesel.last.liters, "L")}`
     : "Sem abastecimento";
 
   return (
@@ -115,17 +116,21 @@ export function MachineCard({
           icon={Gauge}
           label={measurement.label}
           value={formatMeasurement(measurement.value, measurement.unit)}
-          hint={measurement.at ? formatRelativeTime(measurement.at) : EMPTY_VALUE}
+          hint={measurement.at ? formatRelativeTime(measurement.at, timeZone) : EMPTY_VALUE}
         />
         <Metric icon={Fuel} label="Diesel" value={dieselValue} hint={dieselHint} />
         <Metric
           icon={ClipboardList}
           label="Último checklist"
           value={
-            machine.last_checklist_at ? formatRelativeTime(machine.last_checklist_at) : EMPTY_VALUE
+            machine.last_checklist_at
+              ? formatRelativeTime(machine.last_checklist_at, timeZone)
+              : EMPTY_VALUE
           }
           hint={
-            machine.last_checklist_at ? formatLogDate(machine.last_checklist_at) : "Sem registro"
+            machine.last_checklist_at
+              ? formatLogDate(machine.last_checklist_at, timeZone)
+              : "Sem registro"
           }
         />
       </dl>

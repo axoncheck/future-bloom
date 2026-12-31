@@ -2,6 +2,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { EMPTY_VALUE } from "@/lib/dashboard";
 import { maskPhone } from "@/lib/masks";
 import { supabase } from "@/lib/supabase";
+import { dateKeyInTimeZone, DEFAULT_COMPANY_TIMEZONE, safeTimeZone } from "@/lib/time";
 
 type OperatorRow = Database["public"]["Tables"]["operators"]["Row"];
 type MachineRow = Database["public"]["Tables"]["machines"]["Row"];
@@ -146,23 +147,17 @@ export type OperatorView = {
 
 function parseDate(value: unknown): Date | null {
   if (typeof value !== "string" || value.trim() === "") return null;
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value;
   const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function localDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function isTodayLog(log: OperatorLog, now: Date): boolean {
-  const today = localDateKey(now);
+function isTodayLog(log: OperatorLog, now: Date, timeZone: string): boolean {
+  const tz = safeTimeZone(timeZone);
+  const today = dateKeyInTimeZone(tz, now);
   if (log.log_date === today) return true;
   const created = parseDate(log.created_at);
-  return created !== null && localDateKey(created) === today;
+  return created !== null && dateKeyInTimeZone(tz, created) === today;
 }
 
 export function operatorInitials(name: string | null | undefined): string {
@@ -179,7 +174,11 @@ export function operatorMachineLabel(
   return identifier ? `Máquina ${identifier}` : EMPTY_VALUE;
 }
 
-export function buildOperatorViews(data: OperatorsData, now: Date = new Date()): OperatorView[] {
+export function buildOperatorViews(
+  data: OperatorsData,
+  timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  now: Date = new Date(),
+): OperatorView[] {
   const machinesById = new Map(data.machines.map((machine) => [machine.id, machine]));
   const machinesByOperator = new Map<string, OperatorMachine[]>();
   for (const machine of data.machines) {
@@ -207,7 +206,7 @@ export function buildOperatorViews(data: OperatorsData, now: Date = new Date()):
       initials: operatorInitials(operator.name),
       phone: getPhoneDisplay(operator.phone),
       assignedMachines: machinesByOperator.get(operator.id) ?? [],
-      todayLogsCount: logs.filter((log) => isTodayLog(log, now)).length,
+      todayLogsCount: logs.filter((log) => isTodayLog(log, now, timeZone)).length,
       lastLog,
       lastMachine,
       lastActivityAt: lastLog?.completed_at ?? lastLog?.created_at ?? lastLog?.log_date ?? null,

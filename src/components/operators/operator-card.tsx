@@ -5,11 +5,15 @@ import {
   Eye,
   EyeOff,
   MessagesSquare,
+  Pencil,
   Phone,
+  Power,
+  PowerOff,
   Truck,
   UserCheck,
 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import {
   EMPTY_VALUE,
   formatCount,
@@ -18,6 +22,7 @@ import {
   LOG_STATUS_META,
   metaFor,
 } from "@/lib/dashboard";
+import { useCompanyTimezone } from "@/contexts/WorkspaceContext";
 import { operatorMachineLabel, type OperatorView } from "@/lib/operators";
 import { cn } from "@/lib/utils";
 
@@ -56,7 +61,22 @@ function Metric({
   );
 }
 
-export function OperatorCard({ view, style }: { view: OperatorView; style?: React.CSSProperties }) {
+export function OperatorCard({
+  view,
+  style,
+  canManage = false,
+  busy = false,
+  onEdit,
+  onToggleActive,
+}: {
+  view: OperatorView;
+  style?: React.CSSProperties;
+  canManage?: boolean;
+  busy?: boolean;
+  onEdit?: () => void;
+  onToggleActive?: (nextActive: boolean) => void;
+}) {
+  const timeZone = useCompanyTimezone();
   const [revealed, setRevealed] = useState(false);
   const [photoError, setPhotoError] = useState(false);
   const { operator } = view;
@@ -70,7 +90,7 @@ export function OperatorCard({ view, style }: { view: OperatorView; style?: Reac
       : "Nenhuma atribuída";
 
   const lastHintParts = [
-    view.lastActivityAt ? formatLogDate(view.lastActivityAt) : null,
+    view.lastActivityAt ? formatLogDate(view.lastActivityAt, timeZone) : null,
     lastStatus,
     view.lastMachine ? operatorMachineLabel(view.lastMachine) : null,
   ].filter(Boolean);
@@ -180,7 +200,9 @@ export function OperatorCard({ view, style }: { view: OperatorView; style?: Reac
         <Metric
           icon={ClipboardList}
           label="Último registro"
-          value={view.lastActivityAt ? formatRelativeTime(view.lastActivityAt) : EMPTY_VALUE}
+          value={
+            view.lastActivityAt ? formatRelativeTime(view.lastActivityAt, timeZone) : EMPTY_VALUE
+          }
           hint={lastHintParts.length > 0 ? lastHintParts.join(" · ") : "Sem registro"}
         />
         <Metric
@@ -188,12 +210,12 @@ export function OperatorCard({ view, style }: { view: OperatorView; style?: Reac
           label="Última interação"
           value={
             operator.last_interaction_at
-              ? formatRelativeTime(operator.last_interaction_at)
+              ? formatRelativeTime(operator.last_interaction_at, timeZone)
               : EMPTY_VALUE
           }
           hint={
             operator.last_interaction_at
-              ? formatLogDate(operator.last_interaction_at)
+              ? formatLogDate(operator.last_interaction_at, timeZone)
               : "Sem interação registrada"
           }
         />
@@ -213,10 +235,53 @@ export function OperatorCard({ view, style }: { view: OperatorView; style?: Reac
         </div>
       )}
 
-      <p className="mt-auto flex items-center gap-1.5 pt-4 text-[11px] text-muted-foreground">
-        <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
-        Cadastrado em {operator.created_at ? formatLogDate(operator.created_at) : EMPTY_VALUE}
-      </p>
+      <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-4">
+        {canManage && (
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 px-2.5 text-xs"
+              onClick={onEdit}
+              disabled={busy}
+            >
+              <Pencil className="size-3.5" aria-hidden="true" />
+              Editar
+            </Button>
+            {operator.is_active ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => onToggleActive?.(false)}
+                disabled={busy}
+              >
+                <PowerOff className="size-3.5" aria-hidden="true" />
+                Desativar
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => onToggleActive?.(true)}
+                disabled={busy}
+              >
+                <Power className="size-3.5" aria-hidden="true" />
+                Reativar
+              </Button>
+            )}
+          </div>
+        )}
+        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
+          Cadastrado em{" "}
+          {operator.created_at ? formatLogDate(operator.created_at, timeZone) : EMPTY_VALUE}
+        </p>
+      </div>
     </article>
   );
 }

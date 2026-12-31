@@ -8,6 +8,7 @@ import {
   Truck,
   UserCheck,
   Users,
+  X,
 } from "lucide-react";
 
 import {
@@ -33,10 +34,11 @@ const superAdminItems = [
   { title: "Máquinas", url: "/maquinas", icon: Truck },
   { title: "Checklists", url: "/checklists", icon: ClipboardCheck },
   { title: "Alertas", url: "/alertas", icon: Bell },
+  { title: "Configurações", url: "/configuracoes", icon: Settings },
   { title: "Cadastros Pendentes", url: "/cadastros-pendentes", icon: UserCheck },
 ] as const;
 
-const clientItems = [
+const clientAdminItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
   { title: "Operadores", url: "/operadores", icon: Users },
   { title: "Máquinas", url: "/maquinas", icon: Truck },
@@ -45,12 +47,24 @@ const clientItems = [
   { title: "Configurações", url: "/configuracoes", icon: Settings },
 ] as const;
 
+const clientUserItems = [
+  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+  { title: "Operadores", url: "/operadores", icon: Users },
+  { title: "Máquinas", url: "/maquinas", icon: Truck },
+  { title: "Checklists", url: "/checklists", icon: ClipboardCheck },
+  { title: "Alertas", url: "/alertas", icon: Bell },
+] as const;
+
 export function AppSidebar() {
-  const { state } = useSidebar();
-  const { isSuperAdmin } = useWorkspace();
+  const { state, isMobile, setOpenMobile } = useSidebar();
+  const { isSuperAdmin, profile } = useWorkspace();
   const collapsed = state === "collapsed";
   const currentPath = useRouterState({ select: (router) => router.location.pathname });
-  const items = isSuperAdmin ? superAdminItems : clientItems;
+  const items = isSuperAdmin
+    ? superAdminItems
+    : profile.role === "admin"
+      ? clientAdminItems
+      : clientUserItems;
 
   return (
     <Sidebar collapsible="icon">
@@ -62,12 +76,22 @@ export function AppSidebar() {
             className="size-9 shrink-0 rounded-md object-contain ring-1 ring-sidebar-border"
           />
           {!collapsed && (
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
                 AxonCheck
               </p>
               <p className="truncate text-xs text-muted-foreground">Diário de Bordo</p>
             </div>
+          )}
+          {isMobile && (
+            <button
+              type="button"
+              onClick={() => setOpenMobile(false)}
+              aria-label="Fechar menu"
+              className="ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-sidebar-border bg-background/60 text-sidebar-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
           )}
         </div>
       </SidebarHeader>
@@ -82,7 +106,13 @@ export function AppSidebar() {
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
-                      <Link to={item.url} className="flex items-center gap-2">
+                      <Link
+                        to={item.url}
+                        className="flex items-center gap-2"
+                        onClick={() => {
+                          if (isMobile) setOpenMobile(false);
+                        }}
+                      >
                         <item.icon className="size-4" />
                         {!collapsed && <span>{item.title}</span>}
                       </Link>

@@ -470,7 +470,7 @@ test("histórico recente ordena por início, limita a constante e separa em anda
 
 test("medição em km e fuso inválido usam unidade e fallback corretos", () => {
   assert.equal(formatCompanyDateTime("2026-12-29T12:00:00Z", "America/Cuiaba"), "29/12/2026 08:00");
-  assert.equal(formatCompanyDateTime("2026-12-29T12:00:00Z", "Fuso/Inválido"), "29/12/2026 08:00");
+  assert.equal(formatCompanyDateTime("2026-12-29T12:00:00Z", "Fuso/Inválido"), "29/12/2026 09:00");
 
   const view = buildMachineChecklistView({
     companyId: "comp-1",
@@ -500,8 +500,8 @@ test("medição em km e fuso inválido usam unidade e fallback corretos", () => 
     logItems: [],
   });
 
-  assert.equal(view.timezone, "America/Cuiaba");
-  assert.equal(view.history[0].startedAtLabel, "29/12/2026 08:00");
+  assert.equal(view.timezone, "America/Sao_Paulo");
+  assert.equal(view.history[0].startedAtLabel, "29/12/2026 09:00");
   assert.equal(view.history[0].measurementLabel, "1.000 km → 1.125,5 km");
   assert.equal(view.history[0].workedLabel, "125,5 km");
 });

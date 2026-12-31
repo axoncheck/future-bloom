@@ -8,7 +8,7 @@ import { ChecklistFilters } from "@/components/checklists/checklist-filters";
 import { CompanySwitcher } from "@/components/company-switcher";
 import { Panel, PanelEmpty } from "@/components/dashboard/panel";
 import { Button } from "@/components/ui/button";
-import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useCompanyTimezone, useWorkspace } from "@/contexts/WorkspaceContext";
 import { EMPTY_VALUE, formatCount } from "@/lib/dashboard";
 import {
   buildChecklistStatusOptions,
@@ -140,17 +140,18 @@ function ChecklistsSummary({ views }: { views: ChecklistView[] }) {
 }
 
 function ChecklistsBoard({ data }: { data: ChecklistsData }) {
+  const timeZone = useCompanyTimezone();
   const [statusFilter, setStatusFilter] = useState("all");
   const [periodFilter, setPeriodFilter] = useState<ChecklistPeriodFilter>("all");
 
-  const views = useMemo(() => buildChecklistViews(data), [data]);
+  const views = useMemo(() => buildChecklistViews(data, timeZone), [data, timeZone]);
   const statusOptions = useMemo(() => buildChecklistStatusOptions(data.logs), [data.logs]);
   const activeStatus = statusOptions.some((option) => option.value === statusFilter)
     ? statusFilter
     : "all";
   const visibleViews = useMemo(
-    () => filterChecklistViews(views, activeStatus, periodFilter),
-    [views, activeStatus, periodFilter],
+    () => filterChecklistViews(views, activeStatus, periodFilter, timeZone),
+    [views, activeStatus, periodFilter, timeZone],
   );
 
   if (views.length === 0) {
@@ -203,6 +204,7 @@ function ChecklistsBoard({ data }: { data: ChecklistsData }) {
 }
 
 function ChecklistsPage() {
+  const timeZone = useCompanyTimezone();
   const { selectedCompanyId, selectedCompany, companiesLoading, companiesError, reloadCompanies } =
     useWorkspace();
 
@@ -223,7 +225,7 @@ function ChecklistsPage() {
   const waitingForChecklists = Boolean(selectedCompanyId) && query.isLoading;
   const isInitialLoading = waitingForWorkspace || waitingForChecklists;
   const lastUpdated = query.data
-    ? `Atualizado às ${formatChecklistTime(query.data.fetchedAt)}`
+    ? `Atualizado às ${formatChecklistTime(query.data.fetchedAt, timeZone)}`
     : EMPTY_VALUE;
 
   return (
@@ -234,7 +236,7 @@ function ChecklistsPage() {
             Checklists
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{formatChecklistReferenceDate()}</span>
+            <span>{formatChecklistReferenceDate(timeZone)}</span>
             <span className="size-1 rounded-full bg-muted-foreground/50" aria-hidden="true" />
             <span>
               {waitingForChecklists

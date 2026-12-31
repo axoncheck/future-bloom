@@ -8,6 +8,7 @@ import {
   metaFor,
   type DashboardLog,
 } from "@/lib/dashboard";
+import { useCompanyTimezone } from "@/contexts/WorkspaceContext";
 import { cn } from "@/lib/utils";
 
 import { Panel, PanelEmpty, PanelHeader } from "./panel";
@@ -21,6 +22,7 @@ export function RecentLogs({
   machineNames: Map<string, string>;
   operatorNames: Map<string, string>;
 }) {
+  const timeZone = useCompanyTimezone();
   const visible = logs.slice(0, 6);
 
   return (
@@ -53,7 +55,7 @@ export function RecentLogs({
                 >
                   <div className="flex items-center justify-between gap-2 xl:contents">
                     <span className="text-sm font-medium tabular-nums text-foreground xl:col-start-1 xl:row-start-1">
-                      {formatLogDate(log.log_date)}
+                      {formatLogDate(log.log_date, timeZone)}
                     </span>
                     <span
                       className={cn(

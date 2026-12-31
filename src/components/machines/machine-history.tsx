@@ -34,10 +34,10 @@ const KIND_LABEL: Record<HistoryKind, string> = {
   os: "Ordem de serviço",
 };
 
-function entryDateLabel(entry: MachineHistoryEntry): string {
+function entryDateLabel(entry: MachineHistoryEntry, timeZone: string): string {
   if (!entry.at) return EMPTY_VALUE;
-  const date = formatLogDate(entry.at);
-  const time = formatTime(entry.at);
+  const date = formatLogDate(entry.at, timeZone);
+  const time = formatTime(entry.at, timeZone);
   return time === EMPTY_VALUE ? date : `${date} · ${time}`;
 }
 
@@ -76,7 +76,13 @@ function EntryMeta({ entry }: { entry: MachineHistoryEntry }) {
   return null;
 }
 
-export function MachineHistory({ entries }: { entries: MachineHistoryEntry[] }) {
+export function MachineHistory({
+  entries,
+  timeZone,
+}: {
+  entries: MachineHistoryEntry[];
+  timeZone: string;
+}) {
   const [filter, setFilter] = useState<Filter>("all");
 
   const counts = useMemo(() => {
@@ -144,7 +150,9 @@ export function MachineHistory({ entries }: { entries: MachineHistoryEntry[] }) 
                   <p className="mt-0.5 text-sm font-medium leading-snug text-foreground">
                     {entry.title}
                   </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{entryDateLabel(entry)}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {entryDateLabel(entry, timeZone)}
+                  </p>
                   <ul className="mt-1.5 space-y-0.5 text-xs leading-relaxed text-muted-foreground">
                     {entry.lines.map((line, index) => (
                       <li key={`${entry.id}-${index}`} className="break-words">

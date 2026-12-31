@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/dashboard/panel";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { formatDateTimeInTimeZone } from "@/lib/dashboard";
+import { DEFAULT_COMPANY_TIMEZONE } from "@/lib/time";
 import {
   approveSignupRequest,
   fetchPendingSignupRequests,
@@ -22,9 +24,7 @@ export const Route = createFileRoute("/_authenticated/cadastros-pendentes")({
 });
 
 function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  return formatDateTimeInTimeZone(value, DEFAULT_COMPANY_TIMEZONE);
 }
 
 function PendingSignupsPage() {

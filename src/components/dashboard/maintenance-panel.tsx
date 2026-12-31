@@ -11,6 +11,7 @@ import {
   toFiniteNumber,
   type DashboardOrder,
 } from "@/lib/dashboard";
+import { useCompanyTimezone } from "@/contexts/WorkspaceContext";
 import { cn } from "@/lib/utils";
 
 import { CountPill, Panel, PanelEmpty, PanelHeader } from "./panel";
@@ -24,6 +25,7 @@ export function MaintenancePanel({
   totalOpen: number | null | undefined;
   machineNames: Map<string, string>;
 }) {
+  const timeZone = useCompanyTimezone();
   const openCount = toFiniteNumber(totalOpen);
   const visible = orders.slice(0, 5);
 
@@ -71,8 +73,8 @@ export function MaintenancePanel({
                       />
                       <span>
                         {scheduled
-                          ? `Agendada para ${formatLogDate(scheduled)}`
-                          : `Aberta ${formatRelativeTime(order.created_at)}`}
+                          ? `Agendada para ${formatLogDate(scheduled, timeZone)}`
+                          : `Aberta ${formatRelativeTime(order.created_at, timeZone)}`}
                       </span>
                     </p>
                   </div>
