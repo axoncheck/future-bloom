@@ -8,6 +8,16 @@ import {
   type DashboardAlert,
   type DashboardOperator,
 } from "@/lib/dashboard";
+import {
+  buildMachineChecklistView,
+  DEFAULT_COMPANY_TIMEZONE,
+  type MachineChecklistView,
+  type RawChecklistAlert,
+  type RawChecklistTemplate,
+  type RawChecklistTemplateItem,
+  type RawDailyLogItem,
+  type RawMachineChecklistLog,
+} from "@/lib/machine-checklist";
 import { supabase } from "@/lib/supabase";
 
 type MachineRow = Database["public"]["Tables"]["machines"]["Row"];
@@ -64,7 +74,38 @@ export type MachineLog = Pick<
   | "started_at"
   | "completed_at"
   | "created_at"
->;
+> & {
+  // Newer columns not present in the generated types file. Kept local to the
+  // checklist data layer without regenerating supabase/types.ts.
+  template_id: RawMachineChecklistLog["template_id"];
+  checklist_mode: RawMachineChecklistLog["checklist_mode"];
+  odometer: RawMachineChecklistLog["odometer"];
+  start_odometer: RawMachineChecklistLog["start_odometer"];
+  end_odometer: RawMachineChecklistLog["end_odometer"];
+};
+
+type UntypedQueryError = { message?: string } | null;
+type UntypedResult<T> = { data: T[] | null; error: UntypedQueryError };
+
+type UntypedQueryBuilder<T> = PromiseLike<UntypedResult<T>> & {
+  eq(column: string, value: unknown): UntypedQueryBuilder<T>;
+  in(column: string, values: readonly unknown[]): UntypedQueryBuilder<T>;
+  not(column: string, operator: string, value: unknown): UntypedQueryBuilder<T>;
+  order(column: string, options?: { ascending?: boolean }): UntypedQueryBuilder<T>;
+  limit(count: number): UntypedQueryBuilder<T>;
+};
+
+type UntypedSupabase = {
+  from<T>(table: string): { select(columns: string): UntypedQueryBuilder<T> };
+};
+
+// Read-only handle for tables/columns that exist in production but were not
+// generated in src/integrations/supabase/types.ts yet.
+const checklistDb = supabase as unknown as UntypedSupabase;
+
+function emptyChecklistResult<T>(): Promise<UntypedResult<T>> {
+  return Promise.resolve({ data: [], error: null });
+}
 
 export type MachineFuelLog = Pick<
   FuelLogRow,
@@ -122,6 +163,8 @@ export type MachineAlert = DashboardAlert;
 export type MachineOperator = DashboardOperator;
 
 export type MachinesData = {
+  companyId: string;
+  companyTimezone: string;
   machines: MachineListItem[];
   categories: MachineCategoryItem[];
   operators: MachineOperator[];
@@ -130,6 +173,10 @@ export type MachinesData = {
   plans: MachineMaintenancePlan[];
   orders: MachineOrder[];
   alerts: MachineAlert[];
+  checklistTemplates: RawChecklistTemplate[];
+  checklistTemplateItems: RawChecklistTemplateItem[];
+  checklistLogItems: RawDailyLogItem[];
+  checklistAlerts: RawChecklistAlert[];
   fetchedAt: string;
 };
 
@@ -145,6 +192,7 @@ function assertNoError(error: { message?: string } | null, context: string) {
  */
 export async function fetchMachinesData(companyId: string): Promise<MachinesData> {
   const [
+    companyResult,
     machinesResult,
     categoriesResult,
     operatorsResult,
@@ -153,7 +201,10 @@ export async function fetchMachinesData(companyId: string): Promise<MachinesData
     plansResult,
     ordersResult,
     alertsResult,
+    templatesResult,
+    checklistAlertsResult,
   ] = await Promise.all([
+    supabase.from("companies").select("id, timezone").eq("id", companyId).maybeSingle(),
     supabase
       .from("machines")
       .select(
@@ -176,7 +227,7 @@ export async function fetchMachinesData(companyId: string): Promise<MachinesData
     supabase
       .from("daily_logs")
       .select(
-        "id, machine_id, operator_id, log_date, status, horimeter, start_horimeter, end_horimeter, worked_hours, worked_km, summary, observations, started_at, completed_at, created_at",
+        "id, machine_id, operator_id, log_date, status, template_id, checklist_mode, horimeter, start_horimeter, end_horimeter, odometer, start_odometer, end_odometer, worked_hours, worked_km, summary, observations, started_at, completed_at, created_at",
       )
       .eq("company_id", companyId)
       .order("log_date", { ascending: false })
@@ -216,8 +267,27 @@ export async function fetchMachinesData(companyId: string): Promise<MachinesData
       .in("status", ["open", "acknowledged"])
       .order("created_at", { ascending: false })
       .limit(100),
+    // Own-company templates only. System templates (company_id null) are not
+    // used to classify the current mode; without a company template the
+    // machine operates in free mode.
+    checklistDb
+      .from<RawChecklistTemplate>("checklist_templates")
+      .select("id, company_id, category_id, name, description, is_system, is_active")
+      .eq("company_id", companyId)
+      .order("name", { ascending: true })
+      .limit(100),
+    checklistDb
+      .from<RawChecklistAlert>("alerts")
+      .select(
+        "id, daily_log_id, machine_id, alert_type, severity, status, title, description, created_at",
+      )
+      .eq("company_id", companyId)
+      .not("daily_log_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(500),
   ]);
 
+  assertNoError(companyResult.error, "Falha ao carregar empresa");
   assertNoError(machinesResult.error, "Falha ao carregar máquinas");
   assertNoError(categoriesResult.error, "Falha ao carregar categorias");
   assertNoError(operatorsResult.error, "Falha ao carregar operadores");
@@ -226,16 +296,76 @@ export async function fetchMachinesData(companyId: string): Promise<MachinesData
   assertNoError(plansResult.error, "Falha ao carregar planos de manutenção");
   assertNoError(ordersResult.error, "Falha ao carregar ordens de serviço");
   assertNoError(alertsResult.error, "Falha ao carregar alertas");
+  assertNoError(templatesResult.error, "Falha ao carregar modelos de checklist");
+  assertNoError(checklistAlertsResult.error, "Falha ao carregar alertas de checklist");
+
+  const logs = (logsResult.data ?? []) as unknown as MachineLog[];
+  const templates = ((templatesResult.data ?? []) as unknown as RawChecklistTemplate[]).filter(
+    (template) => template.company_id === companyId,
+  );
+  const logIds = [...new Set(logs.map((log) => log.id).filter(Boolean))];
+  const templateIds = [...new Set(templates.map((template) => template.id).filter(Boolean))];
+
+  const [logItemsResult, templateItemsResult] = await Promise.all([
+    logIds.length > 0
+      ? checklistDb
+          .from<RawDailyLogItem>("daily_log_items")
+          .select(
+            "id, daily_log_id, template_item_id, item_name, response_value, response_type, is_within_normal, ai_notes, created_at",
+          )
+          .in("daily_log_id", logIds)
+          .order("created_at", { ascending: true })
+          .limit(5000)
+      : emptyChecklistResult<RawDailyLogItem>(),
+    templateIds.length > 0
+      ? checklistDb
+          .from<RawChecklistTemplateItem>("checklist_template_items")
+          .select(
+            "id, template_id, question, field_type, required, order_index, alert_severity, is_active",
+          )
+          .in("template_id", templateIds)
+          .eq("is_active", true)
+          .order("order_index", { ascending: true })
+          .order("question", { ascending: true })
+          .limit(1000)
+      : emptyChecklistResult<RawChecklistTemplateItem>(),
+  ]);
+
+  assertNoError(logItemsResult.error, "Falha ao carregar itens de checklist");
+  assertNoError(templateItemsResult.error, "Falha ao carregar itens de modelo de checklist");
+
+  const ownLogIds = new Set(logIds);
+  const ownTemplateIds = new Set(templateIds);
+  const checklistLogItems = ((logItemsResult.data ?? []) as unknown as RawDailyLogItem[]).filter(
+    (item) => ownLogIds.has(item.daily_log_id),
+  );
+  const checklistTemplateItems = (
+    (templateItemsResult.data ?? []) as unknown as RawChecklistTemplateItem[]
+  ).filter((item) => ownTemplateIds.has(item.template_id));
+  const checklistAlerts = (
+    (checklistAlertsResult.data ?? []) as unknown as RawChecklistAlert[]
+  ).filter((alert) => Boolean(alert.daily_log_id && ownLogIds.has(alert.daily_log_id)));
+
+  const companyTimezone =
+    typeof companyResult.data?.timezone === "string" && companyResult.data.timezone.trim()
+      ? companyResult.data.timezone.trim()
+      : DEFAULT_COMPANY_TIMEZONE;
 
   return {
+    companyId,
+    companyTimezone,
     machines: (machinesResult.data ?? []) as unknown as MachineListItem[],
     categories: (categoriesResult.data ?? []) as unknown as MachineCategoryItem[],
     operators: (operatorsResult.data ?? []) as unknown as MachineOperator[],
-    logs: (logsResult.data ?? []) as unknown as MachineLog[],
+    logs,
     fuels: (fuelsResult.data ?? []) as unknown as MachineFuelLog[],
     plans: (plansResult.data ?? []) as unknown as MachineMaintenancePlan[],
     orders: (ordersResult.data ?? []) as unknown as MachineOrder[],
     alerts: (alertsResult.data ?? []) as unknown as MachineAlert[],
+    checklistTemplates: templates,
+    checklistTemplateItems,
+    checklistLogItems,
+    checklistAlerts,
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -307,6 +437,7 @@ export type MachineView = {
   logs: MachineLog[];
   fuels: MachineFuelLog[];
   history: MachineHistoryEntry[];
+  checklist: MachineChecklistView;
 };
 
 function parseDate(value: unknown): Date | null {
@@ -590,6 +721,19 @@ export function buildMachineViews(data: MachinesData, now: Date = new Date()): M
       logs,
       fuels,
       history: buildHistory(logs, fuels, orders, operatorNames),
+      checklist: buildMachineChecklistView({
+        companyId: data.companyId,
+        machineId: machine.id,
+        categoryId: machine.category_id,
+        isKm: measurement.kind === "km",
+        logs: data.logs,
+        logItems: data.checklistLogItems,
+        templates: data.checklistTemplates,
+        templateItems: data.checklistTemplateItems,
+        alerts: data.checklistAlerts,
+        operatorNames,
+        timezone: data.companyTimezone,
+      }),
     };
   });
 }

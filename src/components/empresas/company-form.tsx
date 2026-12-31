@@ -48,6 +48,8 @@ type Props = {
   initialValues?: CompanyFormValues;
   submitLabel: string;
   submitting?: boolean;
+  /** Plan selection is restricted to super_admin; activation defines the plan. */
+  showPlan?: boolean;
   onSubmit: (values: CompanyFormValues) => void | Promise<void>;
   onCancel: () => void;
   extraActions?: React.ReactNode;
@@ -75,6 +77,7 @@ export function CompanyForm({
   initialValues = emptyCompany,
   submitLabel,
   submitting = false,
+  showPlan = false,
   onSubmit,
   onCancel,
   extraActions,
@@ -210,30 +213,29 @@ export function CompanyForm({
         </div>
       </section>
 
-      <section className="space-y-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Plano
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Tipo de plano">
-            <Select
-              value={values.plan_type}
-              onValueChange={(v) => update("plan_type", v)}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PLAN_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
-      </section>
+      {showPlan && (
+        <section className="space-y-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            Plano
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Tipo de plano">
+              <Select value={values.plan_type} onValueChange={(v) => update("plan_type", v)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PLAN_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        </section>
+      )}
 
       <div className="flex flex-col-reverse gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
         <div>{extraActions}</div>

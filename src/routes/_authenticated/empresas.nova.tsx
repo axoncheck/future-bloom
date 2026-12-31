@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Navigate, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { CompanyForm, type CompanyFormValues } from "@/components/empresas/company-form";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/_authenticated/empresas/nova")({
@@ -38,7 +39,12 @@ function toPayload(values: CompanyFormValues) {
 
 function NewCompanyPage() {
   const navigate = useNavigate();
+  const { isSuperAdmin } = useWorkspace();
   const [submitting, setSubmitting] = useState(false);
+
+  if (!isSuperAdmin) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   async function handleSubmit(values: CompanyFormValues) {
     setSubmitting(true);
@@ -56,10 +62,13 @@ function NewCompanyPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Nova empresa</h1>
-        <p className="text-sm text-muted-foreground">Preencha os dados para cadastrar um novo cliente.</p>
+        <p className="text-sm text-muted-foreground">
+          Preencha os dados para cadastrar um novo cliente.
+        </p>
       </div>
       <div className="rounded-lg border bg-card p-6">
         <CompanyForm
+          showPlan={isSuperAdmin}
           submitLabel="Salvar"
           submitting={submitting}
           onSubmit={handleSubmit}
