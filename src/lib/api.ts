@@ -14,6 +14,59 @@ export type OperatorWelcomeResult = {
   message?: string;
 };
 
+export type SetCompanySubscriptionResult = {
+  ok: boolean;
+  error?: string;
+  data?: unknown;
+};
+
+/**
+ * Ativa/altera o plano pelo backend (service role), usando o plan_id real da
+ * tabela plans. Substitui a RPC legada activate_plan no diálogo Alterar Plano.
+ */
+export async function setCompanySubscription(input: {
+  companyId: string;
+  planId: string;
+  status?: "trial" | "active" | "past_due" | "canceled" | "expired";
+  periodDays: number;
+}): Promise<SetCompanySubscriptionResult> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    return { ok: false, error: "Sessão expirada." };
+  }
+  try {
+    const response = await fetch(`${BACKEND_URL}/api/billing/admin/set-subscription`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        companyId: input.companyId,
+        planId: input.planId,
+        status: input.status ?? "active",
+        periodDays: input.periodDays,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+      [key: string]: unknown;
+    } | null;
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: data?.error || "Não foi possível ativar o plano.",
+      };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: "Backend indisponível para ativar o plano." };
+  }
+}
+
 export async function sendOperatorWelcome(operatorId: string): Promise<OperatorWelcomeResult> {
   const {
     data: { session },

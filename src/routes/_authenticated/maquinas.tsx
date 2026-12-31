@@ -38,6 +38,11 @@ import {
   type MachineListItem,
   type MachineView,
 } from "@/lib/machines";
+import {
+  isMachineLimitReached,
+  machineLimitForPlan,
+  machineLimitUpgradeMessage,
+} from "@/lib/plan-limits";
 import { fetchCompanySubscription } from "@/lib/subscriptions";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
@@ -48,7 +53,7 @@ function machineWriteError(error: unknown): string {
       ? String((error as { message?: unknown }).message ?? "")
       : String(error ?? "");
   if (message.includes("machine_limit_exceeded")) {
-    return "Limite de máquinas do plano atingido. Desative outra máquina ou faça upgrade do plano.";
+    return "Limite de máquinas do plano atingido. Faça upgrade do plano para cadastrar ou reativar máquinas.";
   }
   if (
     message.includes("row-level security") ||
@@ -236,8 +241,13 @@ function MachinesPage() {
     [views, selectedMachineId],
   );
   const activeCount = views.filter((view) => view.machine.is_active).length;
-  const machineLimit = subscriptionQuery.data?.plan?.max_machines ?? null;
-  const atMachineLimit = machineLimit != null && activeCount >= machineLimit;
+  const machineLimit = machineLimitForPlan({
+    planId: subscriptionQuery.data?.subscription.plan_id,
+    planType: selectedCompany?.plan_type,
+    planMaxMachines: subscriptionQuery.data?.plan?.max_machines,
+  });
+  const atMachineLimit = isMachineLimitReached(activeCount, machineLimit);
+  const upgradeMessage = machineLimitUpgradeMessage(activeCount, machineLimit);
 
   async function refreshMachines() {
     await queryClient.invalidateQueries({ queryKey: ["machines", selectedCompanyId] });
@@ -248,6 +258,11 @@ function MachinesPage() {
   async function handleSaveMachine(payload: MachineFormPayload) {
     if (!selectedCompanyId || !canManageCompany) {
       toast.error("Sem permissão para alterar máquinas desta empresa.");
+      return;
+    }
+    if (!editingMachine && atMachineLimit && upgradeMessage) {
+      toast.error(upgradeMessage);
+      setFormOpen(false);
       return;
     }
     setSavingMachine(true);
@@ -286,7 +301,8 @@ function MachinesPage() {
     }
     if (nextActive && atMachineLimit) {
       toast.error(
-        `Limite do plano atingido (${machineLimit} máquinas ativas). Desative outra máquina ou faça upgrade.`,
+        upgradeMessage ??
+          `Limite do plano atingido (${activeCount} de ${machineLimit} máquinas ativas). Faça upgrade do plano para reativar.`,
       );
       return;
     }
@@ -378,13 +394,13 @@ function MachinesPage() {
             <Button
               type="button"
               className="h-10 w-full sm:w-auto"
-              disabled={atMachineLimit || subscriptionQuery.isLoading}
-              title={
-                atMachineLimit
-                  ? `Limite do plano atingido (${machineLimit} máquinas ativas)`
-                  : undefined
-              }
+              disabled={subscriptionQuery.isLoading}
+              title={atMachineLimit ? (upgradeMessage ?? undefined) : undefined}
               onClick={() => {
+                if (atMachineLimit && upgradeMessage) {
+                  toast.error(upgradeMessage);
+                  return;
+                }
                 setEditingMachine(null);
                 setFormOpen(true);
               }}
@@ -395,6 +411,16 @@ function MachinesPage() {
           )}
         </div>
       </header>
+
+      {atMachineLimit && upgradeMessage && selectedCompanyId && !query.isError && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>{upgradeMessage}</p>
+        </div>
+      )}
 
       {companiesError ? (
         <ErrorPanel

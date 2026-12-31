@@ -23,7 +23,7 @@ export type WorkspaceProfile = Pick<
 
 export type WorkspaceCompany = Pick<
   CompanyRow,
-  "id" | "name" | "status" | "is_active" | "timezone"
+  "id" | "name" | "status" | "is_active" | "timezone" | "plan_type"
 >;
 
 type WorkspaceContextValue = {
@@ -84,7 +84,7 @@ export function WorkspaceProvider({
       // every other role sees only their own active company.
       const { data, error } = await supabase
         .from("companies")
-        .select("id, name, status, is_active, timezone")
+        .select("id, name, status, is_active, timezone, plan_type")
         .order("name", { ascending: true });
       if (error) throw error;
       return (data ?? []) as WorkspaceCompany[];
