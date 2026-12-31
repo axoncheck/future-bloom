@@ -272,7 +272,7 @@ function OperatorsPage() {
         const welcome = await sendOperatorWelcome(operatorId);
         if (welcome.ok) {
           toast.success("Boas-vindas enviadas no WhatsApp.");
-        } else {
+        } else if (!(welcome.skipped && welcome.reason === "welcome_disabled")) {
           toast.warning("Operador cadastrado, mas as boas-vindas não foram enviadas.", {
             description: welcome.message || welcome.reason || "Tente reenviar depois.",
           });
